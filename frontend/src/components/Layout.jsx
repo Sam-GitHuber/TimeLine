@@ -119,7 +119,7 @@ export default function Layout() {
                 <HomeIcon className="h-5 w-5 sm:hidden" />
                 <span className="hidden sm:inline">Feed</span>
               </NavLink>
-              {/* People is the relationships hub: Discover + a Requests tab.
+              {/* People is the relationships hub: Find people + a Requests tab.
                   The pending-request signal now lives in the activity centre
                   (Phase 8), not on this link. */}
               <NavLink to="/people" aria-label="People" className={navLinkClass}>

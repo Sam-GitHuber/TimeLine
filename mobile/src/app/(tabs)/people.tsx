@@ -5,7 +5,7 @@
  *   • Connections — people you're already connected with (the default: the
  *     everyday job is reaching a friend's profile in one tap, so it must not sit
  *     behind a pile of requests).
- *   • Discover    — everyone else, each with a Connect control.
+ *   • Find people — search by full name, and your own link and QR code.
  *   • Requests    — people asking to connect, to approve or reject.
  *
  * The active segment is local state, not a route param: unlike the web (where
@@ -39,7 +39,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { api, serverMessage, WENT_WRONG } from '@/api';
 import { Avatar } from '@/components/Avatar';
-import { ConnectButton } from '@/components/ConnectButton';
+import { FindPeople } from '@/components/FindPeople';
 import { invalidateConnectionChange } from '@/connectionCache';
 import { dedupeById, trimToFirstPage } from '@/lists';
 import { colors, fontSize, radius, spacing } from '@/theme';
@@ -50,7 +50,7 @@ import type { ConnectionRequest, Paginated, PersonSummary } from '@/types';
 // nothing by default — see `components/ErrorBoundary` for what that means.
 export { ErrorBoundary } from '@/components/ErrorBoundary';
 
-type Segment = 'connections' | 'discover' | 'requests';
+type Segment = 'connections' | 'find' | 'requests';
 
 /**
  * Pull-to-refresh for an infinite list: drop back to the first page, then
@@ -109,9 +109,9 @@ export default function PeopleScreen() {
             onPress={() => setSegment('connections')}
           />
           <SegmentTab
-            label="Discover"
-            active={segment === 'discover'}
-            onPress={() => setSegment('discover')}
+            label="Find people"
+            active={segment === 'find'}
+            onPress={() => setSegment('find')}
           />
           <SegmentTab
             label="Requests"
@@ -124,10 +124,10 @@ export default function PeopleScreen() {
 
       {segment === 'requests' ? (
         <RequestsList />
-      ) : segment === 'discover' ? (
-        <DiscoverList />
+      ) : segment === 'find' ? (
+        <FindPeople />
       ) : (
-        <ConnectionsList onFindPeople={() => setSegment('discover')} />
+        <ConnectionsList onFindPeople={() => setSegment('find')} />
       )}
     </SafeAreaView>
   );
@@ -167,8 +167,7 @@ function SegmentTab({
 
 /**
  * A person's row: avatar + name (both open the profile), with a `trailing`
- * control on the right — a chevron on Connections, a Connect button on Discover,
- * Approve/Reject on Requests.
+ * control on the right — a chevron on Connections, Approve/Reject on Requests.
  */
 function PersonRow({
   person,
@@ -231,10 +230,8 @@ function ListError({
 }
 
 /**
- * Shared shell for the two directory lists (Connections, Discover). Both page a
- * `PersonSummary` list the same way — following the paginator's `next` — so the
- * infinite-query plumbing lives here once and each caller supplies only the row
- * trailing and its empty state.
+ * The paging, refresh and loading/error/empty plumbing for a list of people,
+ * following the paginator's `next`.
  */
 function DirectoryList({
   queryKey,
@@ -276,7 +273,7 @@ function DirectoryList({
       // `alwaysBounceVertical` + a full-height content container let the list
       // overscroll (and so pull-to-refresh) even when it's short or empty — a
       // FlatList that fits on screen otherwise can't bounce, so a sparse
-      // Discover/Requests tab would silently swallow the pull gesture.
+      // Connections tab would silently swallow the pull gesture.
       alwaysBounceVertical
       contentContainerStyle={styles.listContent}
       refreshControl={
@@ -339,29 +336,6 @@ function ConnectionsList({ onFindPeople }: { onFindPeople: () => void }) {
             <Text style={styles.primaryBtnLabel}>Find people</Text>
           </Pressable>
         </View>
-      }
-    />
-  );
-}
-
-function DiscoverList() {
-  return (
-    <DirectoryList
-      // Keyed under ['users', …] so the ConnectButton's ['users'] invalidation
-      // refreshes Discover too, flipping a row's button after you act.
-      queryKey={['users', 'discover']}
-      initialFetch={api.listDiscover}
-      loadingText="Loading people…"
-      errorText="Couldn’t load people."
-      renderTrailing={(person) => (
-        <ConnectButton
-          userId={person.id}
-          displayName={person.display_name}
-          connectionStatus={person.connection_status}
-        />
-      )}
-      empty={
-        <ListMessage>You’re connected with everyone here already.</ListMessage>
       }
     />
   );

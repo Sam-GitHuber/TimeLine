@@ -1,6 +1,6 @@
 /**
- * The "Privacy" section of Settings (Phase 9b M4) — currently just read
- * receipts, and a natural home for the privacy switches that follow.
+ * The "Privacy" section of Settings: read receipts, and whether people can
+ * find you by name.
  *
  * It's a section of its own rather than a row under Notifications because it
  * isn't one: nothing is ever notified when someone reads a message, which is
@@ -14,7 +14,7 @@
  * trick.
  */
 
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { StyleSheet, Switch, Text, View } from 'react-native';
 
@@ -24,35 +24,74 @@ import { colors, fontSize, spacing } from '@/theme';
 import { useHoldOpen } from '@/writeHold';
 
 export function PrivacySection() {
-  const { user, refreshUser } = useAuth();
+  const { user } = useAuth();
   const queryClient = useQueryClient();
+
+  return (
+    <View style={styles.section}>
+      <Text style={styles.heading}>Privacy</Text>
+
+      <PrivacyToggle
+        label="Send read receipts"
+        // No fetch: it rides on the "who am I" payload the app already holds.
+        enabled={user?.send_read_receipts ?? true}
+        save={api.setReadReceipts}
+        onSaved={() => {
+          // The setting decides what the *server* puts in a conversation payload,
+          // so any thread already loaded is now stale in both directions — its
+          // participants either gained read markers or lost them. Dropping the
+          // cached conversations is what makes the ticks appear (or vanish)
+          // immediately rather than at the next poll of a screen you're not on.
+          queryClient.invalidateQueries({ queryKey: ['conversation'] });
+          queryClient.invalidateQueries({ queryKey: ['conversations'] });
+        }}
+      >
+        Lets people see when you’ve read their messages. Turning it off also
+        stops you seeing when they’ve read yours — in group chats too.
+      </PrivacyToggle>
+
+      <PrivacyToggle
+        label="People can find me by name"
+        enabled={user?.findable_by_name ?? true}
+        save={api.setFindableByName}
+      >
+        Lets members who search your full name see your name and ask to connect.
+        Your link and QR code work either way.
+      </PrivacyToggle>
+    </View>
+  );
+}
+
+function PrivacyToggle({
+  label,
+  enabled,
+  save,
+  onSaved,
+  children,
+}: {
+  label: string;
+  enabled: boolean;
+  save: (next: boolean) => Promise<unknown>;
+  onSaved?: () => void;
+  children: ReactNode;
+}) {
+  const { refreshUser } = useAuth();
   const [saving, setSaving] = useState(false);
   const [failed, setFailed] = useState(false);
 
-  // The auth context already holds the current value, so there's nothing to
-  // fetch — `send_read_receipts` rides on the same "who am I" payload that
-  // renders the rest of the app.
-  const enabled = user?.send_read_receipts ?? true;
-
   // Leaving Settings mid-save would take the one line that says it failed
-  // (#256): this section reports through `failed` below and nowhere else, so a
-  // refused toggle would leave you believing read receipts are off while the
-  // server still has them on — broadcasting when you've read people's messages.
+  // (#256): a toggle reports through `failed` below and nowhere else, so a
+  // refused save would leave you believing a privacy setting is off while the
+  // server still has it on.
   useHoldOpen(saving);
 
   async function toggle(next: boolean) {
     setSaving(true);
     setFailed(false);
     try {
-      await api.setReadReceipts(next);
+      await save(next);
       await refreshUser();
-      // The setting decides what the *server* puts in a conversation payload,
-      // so any thread already loaded is now stale in both directions — its
-      // participants either gained read markers or lost them. Dropping the
-      // cached conversations is what makes the ticks appear (or vanish)
-      // immediately rather than at the next poll of a screen you're not on.
-      queryClient.invalidateQueries({ queryKey: ['conversation'] });
-      queryClient.invalidateQueries({ queryKey: ['conversations'] });
+      onSaved?.();
     } catch {
       setFailed(true);
     } finally {
@@ -61,23 +100,18 @@ export function PrivacySection() {
   }
 
   return (
-    <View style={styles.section}>
-      <Text style={styles.heading}>Privacy</Text>
-
+    <>
       <View style={styles.row}>
         <View style={styles.rowText}>
-          <Text style={styles.rowLabel}>Send read receipts</Text>
-          <Text style={styles.rowHint}>
-            Lets people see when you’ve read their messages. Turning it off also
-            stops you seeing when they’ve read yours — in group chats too.
-          </Text>
+          <Text style={styles.rowLabel}>{label}</Text>
+          <Text style={styles.rowHint}>{children}</Text>
         </View>
         <Switch
           value={enabled}
           disabled={saving}
           onValueChange={toggle}
           trackColor={{ true: colors.accent, false: colors.lineStrong }}
-          accessibilityLabel="Send read receipts"
+          accessibilityLabel={label}
         />
       </View>
 
@@ -86,7 +120,7 @@ export function PrivacySection() {
           Couldn’t save that. Please try again.
         </Text>
       ) : null}
-    </View>
+    </>
   );
 }
 

@@ -10,7 +10,7 @@ import {
   QueryClientProvider,
   focusManager,
 } from '@tanstack/react-query';
-import { Stack, router, useRootNavigationState } from 'expo-router';
+import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
 import {
@@ -23,7 +23,7 @@ import {
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { KeyboardProvider } from 'react-native-keyboard-controller';
 
-import { AuthProvider, useAuth, useOnLoginScreen } from '@/auth';
+import { AuthProvider, useAuth } from '@/auth';
 import { PreferencesProvider } from '@/preferences';
 import {
   configureNotificationCategories,
@@ -31,6 +31,7 @@ import {
   configureNotificationHandler,
   configureOnScreenDismissal,
 } from '@/push';
+import { useAuthRedirect } from '@/useAuthRedirect';
 import { useBadgeCount } from '@/useBadgeCount';
 import { usePushDismissals } from '@/usePushDismissals';
 import { usePushNotificationTaps } from '@/usePushTaps';
@@ -88,19 +89,9 @@ const queryClient = new QueryClient({
   },
 });
 
-/**
- * Sends the user to the right place when their auth state changes.
- *
- * Redirecting from an effect (rather than rendering one tree or the other) is
- * the pattern Expo Router documents: the router owns the URL, so pushing it
- * around keeps deep links working — which matters a lot in Milestone D, where a
- * tapped push notification has to land on a real route even from a cold start.
- */
+/** Holds the app at the right place for its auth state (`useAuthRedirect`). */
 function AuthGate() {
   const { status } = useAuth();
-  // Shared with `usePushTaps`, which has to sequence itself against the redirect
-  // below — one definition of "on the login screen", not two (#220 §1).
-  const onLoginScreen = useOnLoginScreen();
   // All three live here rather than in RootLayout because they read auth state,
   // and so must be inside AuthProvider (the dismissal reconcile and the badge
   // count also need the QueryClientProvider above it).
@@ -113,20 +104,8 @@ function AuthGate() {
   // session ends (#191), so the next person to sign in on this phone starts
   // from nothing rather than from the previous person's cached screens.
   useSessionReset();
-  // The router isn't ready to navigate on the very first render; navigating
-  // before it is silently does nothing.
-  const navigationState = useRootNavigationState();
-
-  useEffect(() => {
-    if (!navigationState?.key) return;
-    if (status === 'loading') return;
-
-    if (status === 'signedOut' && !onLoginScreen) {
-      router.replace('/login');
-    } else if (status === 'signedIn' && onLoginScreen) {
-      router.replace('/');
-    }
-  }, [status, onLoginScreen, navigationState?.key]);
+  // Last, so a push tap held for the login screen sees the same state it does.
+  useAuthRedirect();
 
   if (status === 'loading') {
     return (

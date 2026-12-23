@@ -24,6 +24,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { BASE_URL } from '@/api';
 import { KeyboardAwareScroll } from '@/components/KeyboardAvoider';
+import { BlockedPeopleSection } from '@/components/settings/BlockedPeopleSection';
 import { ChangePasswordSection } from '@/components/settings/ChangePasswordSection';
 import { DeleteAccountSection } from '@/components/settings/DeleteAccountSection';
 import { FeedPreferencesSection } from '@/components/settings/FeedPreferencesSection';
@@ -116,6 +117,7 @@ export default function SettingsScreen() {
               device. */}
           <MessagePreviewSection />
           <PrivacySection />
+          <BlockedPeopleSection />
           <ChangePasswordSection />
           <LegalSection />
           <DeleteAccountSection />

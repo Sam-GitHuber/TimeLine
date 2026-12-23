@@ -26,6 +26,7 @@ import * as SecureStore from 'expo-secure-store';
 import type { ReactElement } from 'react';
 
 import SettingsScreen from '@/app/settings';
+import { BlockedPeopleSection } from '@/components/settings/BlockedPeopleSection';
 import { ChangePasswordSection } from '@/components/settings/ChangePasswordSection';
 import { DeleteAccountSection } from '@/components/settings/DeleteAccountSection';
 import { FeedPreferencesSection } from '@/components/settings/FeedPreferencesSection';
@@ -680,6 +681,22 @@ describe('PrivacySection (Phase 9b M4)', () => {
     expect(mockFetch).not.toHaveBeenCalled();
   });
 
+  it('lets you stop people finding you by name', async () => {
+    mockFetch.mockResolvedValue(jsonResponse({}));
+    await renderWithClient(<PrivacySection />);
+    await act(async () =>
+      fireEvent(
+        screen.getByLabelText('People can find me by name'),
+        'valueChange',
+        false
+      )
+    );
+    expect(requestBody(/\/api\/auth\/user\//, 'PATCH')).toEqual({
+      findable_by_name: false,
+    });
+    expect(mockRefreshUser).toHaveBeenCalled();
+  });
+
   it('PATCHes the user endpoint and refreshes', async () => {
     mockFetch.mockResolvedValue(jsonResponse({ send_read_receipts: false }));
     await renderWithClient(<PrivacySection />);
@@ -850,5 +867,32 @@ describe('MessagePreviewSection (Phase 10b)', () => {
 
     expect(screen.queryByText('Messages')).toBeNull();
     expect(screen.queryByLabelText(SWITCH)).toBeNull();
+  });
+});
+
+describe('BlockedPeopleSection', () => {
+  const ADA = { id: 2, display_name: 'Ada Lovelace' };
+
+  it('unblocks someone and takes them off the list', async () => {
+    let blocked = [ADA];
+    mockFetch.mockImplementation(async (_url: string, init?: RequestInit) => {
+      if (init?.method === 'DELETE') blocked = [];
+      return jsonResponse({ results: blocked });
+    });
+    await renderWithClient(<BlockedPeopleSection />);
+    expect(await screen.findByText('Ada Lovelace')).toBeTruthy();
+
+    await fireEvent.press(screen.getByLabelText('Unblock'));
+    expect(await screen.findByText('You haven’t blocked anyone.')).toBeTruthy();
+    expect(made(/\/api\/users\/2\/block\//, 'DELETE')).toBe(true);
+  });
+
+  it('doesn’t claim nobody is blocked when the list fails to load', async () => {
+    mockFetch.mockResolvedValue(jsonResponse(null, 500));
+    await renderWithClient(<BlockedPeopleSection />);
+    expect(
+      await screen.findByText('Couldn’t load who you’ve blocked.')
+    ).toBeTruthy();
+    expect(screen.queryByText('You haven’t blocked anyone.')).toBeNull();
   });
 });

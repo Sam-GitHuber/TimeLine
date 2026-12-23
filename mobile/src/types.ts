@@ -29,6 +29,8 @@ export type User = {
    * preferences because nothing is ever notified — see messaging.md.
    */
   send_read_receipts: boolean;
+  /** Whether members who search your full name can find you. Default on. */
+  findable_by_name: boolean;
 };
 
 /**

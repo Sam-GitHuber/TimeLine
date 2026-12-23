@@ -837,6 +837,13 @@ export const api = {
       body: { send_read_receipts: enabled },
     }),
 
+  /** Whether members who search your full name can find you. */
+  setFindableByName: (enabled: boolean) =>
+    request<User>('/api/auth/user/', {
+      method: 'PATCH',
+      body: { findable_by_name: enabled },
+    }),
+
   /**
    * A single person's public profile by numeric id — the header for `/u/[id]`.
    *
@@ -861,18 +868,28 @@ export const api = {
   getUserPosts: (userId: number | string) =>
     request<Paginated<Post>>(`/api/users/${userId}/posts/`),
 
-  /**
-   * The People hub's two directories, one endpoint narrowed by a filter:
-   *   - `listConnections` — people you're already accepted-connected with.
-   *   - `listDiscover` — everyone you're *not* yet connected with (so existing
-   *     connections don't clutter "find new people"). Pending/incoming requests
-   *     still appear here, so you can act on them.
-   * Both paginate like every list, so the screen follows `next` with `getPage`.
-   */
+  /** People you're connected with. Paginated, so follow `next` with `getPage`. */
   listConnections: () =>
     request<Paginated<PersonSummary>>('/api/users/?filter=connected'),
-  listDiscover: () =>
-    request<Paginated<PersonSummary>>('/api/users/?filter=discover'),
+
+  /**
+   * Find someone by their full name. Exact match, names only, never a list to
+   * browse (docs/reference/connections.md § Finding people).
+   */
+  searchPeople: (name: string) =>
+    request<{ results: PersonSummary[] }>(
+      `/api/users/search/?q=${encodeURIComponent(name)}`
+    ),
+
+  /**
+   * Your own invite code, and swapping it for a new one (which kills the old
+   * link and QR code). `getInvite` answers whose link somebody else's is.
+   */
+  getInviteLink: () => request<{ code: string }>('/api/invite-link/'),
+  resetInviteLink: () =>
+    request<{ code: string }>('/api/invite-link/', { method: 'POST' }),
+  getInvite: (code: string) =>
+    request<PersonSummary>(`/api/invites/${encodeURIComponent(code)}/`),
 
   /**
    * Send a connection request **or** accept an incoming one — the backend
@@ -917,6 +934,9 @@ export const api = {
     request<void>(`/api/users/${userId}/block/`, { method: 'POST' }),
   unblockUser: (userId: number | string) =>
     request<void>(`/api/users/${userId}/block/`, { method: 'DELETE' }),
+  /** The people you've blocked (names only), for Settings. */
+  listBlockedUsers: () =>
+    request<{ results: { id: number; display_name: string }[] }>('/api/blocks/'),
 
   /**
    * Follow (POST) or unfollow (DELETE) a person — ask to be told when they post

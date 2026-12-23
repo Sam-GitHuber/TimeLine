@@ -59,6 +59,7 @@ const ME: User = {
   avatar_thumb: null,
   is_staff: false,
   send_read_receipts: true,
+  findable_by_name: true,
 };
 
 const GROUP: Group = {

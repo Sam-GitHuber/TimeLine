@@ -1,15 +1,14 @@
 /**
  * The People hub screen (E1) — its three segments and the request inbox.
  *
- * What's worth pinning: each segment hits the right endpoint (Connections and
- * Discover differ only by a query-string filter, easy to cross-wire), tapping a
- * row opens that person's profile, and approving a request fires the approve
+ * What's worth pinning: each segment hits the right endpoint, tapping a row opens
+ * that person's profile, finding people never offers a list to browse, and approving a request fires the approve
  * endpoint and refreshes the shared count so the badge can't go stale.
  */
 
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
-import { Alert } from 'react-native';
+import { Alert, Share } from 'react-native';
 
 import PeopleScreen from '@/app/(tabs)/people';
 
@@ -57,7 +56,8 @@ const REQUEST = {
  */
 function routeFetch(url: string) {
   if (url.includes('filter=connected')) return jsonResponse(page([ADA]));
-  if (url.includes('filter=discover')) return jsonResponse(page([GRACE]));
+  if (url.includes('users/search')) return jsonResponse({ results: [GRACE] });
+  if (url.includes('invite-link')) return jsonResponse({ code: 'my-code' });
   if (url.includes('connection-requests')) return jsonResponse(page([REQUEST]));
   return jsonResponse(null, 204);
 }
@@ -99,14 +99,72 @@ it('taps a connection row through to their profile', async () => {
   expect(mockPush).toHaveBeenCalledWith('/u/1');
 });
 
-it('switches to Discover and shows a Connect control per person', async () => {
+async function openFindPeople() {
   await renderPeople();
   await screen.findByText('Ada Lovelace');
+  await fireEvent.press(screen.getByText('Find people'));
+}
 
-  fireEvent.press(screen.getByText('Discover'));
+const searches = () =>
+  mockFetch.mock.calls.map(([url]) => String(url)).filter((url) => url.includes('search'));
+
+it('finds someone by full name, with Connect beside them', async () => {
+  await openFindPeople();
+  await fireEvent.changeText(
+    screen.getByLabelText('First and last name'),
+    '  Grace   Hopper '
+  );
+  await fireEvent.press(screen.getByText('Search'));
 
   expect(await screen.findByText('Grace Hopper')).toBeTruthy();
   expect(screen.getByText('Connect')).toBeTruthy();
+  expect(searches()).toEqual([expect.stringContaining('?q=Grace%20Hopper')]);
+});
+
+it('searches for what the keyboard submitted, not a letter behind', async () => {
+  await openFindPeople();
+  const input = screen.getByLabelText('First and last name');
+  await fireEvent.changeText(input, 'Grace Hoppe');
+  await fireEvent(input, 'submitEditing', { nativeEvent: { text: 'Grace Hopper' } });
+
+  expect(await screen.findByText('Grace Hopper')).toBeTruthy();
+  expect(searches()).toEqual([expect.stringContaining('?q=Grace%20Hopper')]);
+});
+
+it('asks for both names rather than searching on one', async () => {
+  await openFindPeople();
+  await fireEvent.changeText(screen.getByLabelText('First and last name'), 'Grace');
+  await fireEvent.press(screen.getByText('Search'));
+
+  expect(screen.getByText('Enter their first and last name.')).toBeTruthy();
+  expect(searches()).toEqual([]);
+});
+
+it('shares your link', async () => {
+  const share = jest.spyOn(Share, 'share').mockResolvedValue({ action: 'sharedAction' });
+  await openFindPeople();
+  expect(await screen.findByLabelText('Your QR code')).toBeTruthy();
+  await fireEvent.press(screen.getByText('Share link'));
+  expect(share).toHaveBeenCalledWith({
+    message: expect.stringMatching(/^https?:\/\/.+\/i\/my-code$/),
+  });
+  share.mockRestore();
+});
+
+it('resets your link only once you confirm', async () => {
+  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  await openFindPeople();
+  await fireEvent.press(await screen.findByText('Reset link'));
+  const posts = () =>
+    mockFetch.mock.calls.filter(([, init]) => init?.method === 'POST');
+  expect(posts()).toEqual([]);
+
+  mockFetch.mockImplementation(async () => jsonResponse({ code: 'new-code' }));
+  const buttons = alert.mock.calls[0][2]!;
+  buttons.find((button) => button.text === 'Get a new link')!.onPress!();
+  expect(await screen.findByText(/\/i\/new-code$/)).toBeTruthy();
+  expect(posts()).toHaveLength(1);
+  alert.mockRestore();
 });
 
 it('shows incoming requests and approves one, refreshing the shared count', async () => {
