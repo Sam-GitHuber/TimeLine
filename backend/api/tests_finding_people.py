@@ -125,6 +125,33 @@ class PeopleSearchTests(FindingPeopleBase):
         self.assertEqual(self.client.get(SEARCH_URL).status_code, 401)
 
 
+class PeopleListTests(FindingPeopleBase):
+    def listed(self, query=""):
+        people = self.client.get(f"/api/users/{query}").json()["results"]
+        return self.ada.pk in [person["id"] for person in people]
+
+    def test_respects_the_name_search_setting(self):
+        self.assertTrue(self.listed("?filter=discover"))
+        User.objects.filter(pk=self.ada.pk).update(findable_by_name=False)
+        for query in ("", "?filter=discover"):
+            with self.subTest(query=query):
+                self.assertFalse(self.listed(query))
+
+    def test_a_request_or_connection_stays_listed(self):
+        User.objects.filter(pk=self.ada.pk).update(findable_by_name=False)
+        connection = make_connection(self.ada, self.me, Connection.Status.PENDING)
+        self.assertTrue(self.listed("?filter=discover"))
+        connection.status = Connection.Status.ACCEPTED
+        connection.save()
+        self.assertTrue(self.listed("?filter=connected"))
+
+    def test_leaves_out_someone_who_blocked_you(self):
+        Block.objects.create(blocker=self.ada, blocked=self.me)
+        for query in ("", "?filter=discover"):
+            with self.subTest(query=query):
+                self.assertFalse(self.listed(query))
+
+
 class InviteLinkTests(FindingPeopleBase):
     def test_your_code_is_created_once_and_kept(self):
         self.assertIsNone(self.me.invite_code)

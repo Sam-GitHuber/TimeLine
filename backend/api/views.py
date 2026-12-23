@@ -1946,6 +1946,12 @@ class UserListView(generics.ListAPIView):
             .annotate(connection_status=connection_status_annotation(user))
             .order_by("first_name", "last_name", "email")
         )
+        # The same choices name search respects: someone who doesn't want to be
+        # found by name, or who has blocked you, isn't listed. An existing
+        # connection or request keeps its row, since you already know each other.
+        qs = qs.exclude(
+            pk__in=Block.objects.filter(blocked=user).values("blocker")
+        ).exclude(findable_by_name=False, connection_status="none")
         filter_ = self.request.query_params.get("filter")
         if filter_ == "connected":
             qs = qs.filter(pk__in=connected_user_ids(user))
