@@ -1040,6 +1040,10 @@ export function MessageBubble({
             </Pressable>
           </View>
         ) : null}
+        {/* Why, when the server said: some failures will only happen again. */}
+        {status === 'failed' && message.outboxError ? (
+          <Text style={styles.failedReason}>{message.outboxError}</Text>
+        ) : null}
 
         {/* Rendered on a tombstone too. A reaction someone left is a thing that
             happened, and silently dropping it when the message is deleted would
@@ -1231,6 +1235,12 @@ const styles = StyleSheet.create({
     fontSize: fontSize.sm - 1,
     fontWeight: '700',
     color: colors.accent,
+  },
+  failedReason: {
+    fontSize: fontSize.sm - 1,
+    color: colors.inkFaint,
+    textAlign: 'right',
+    paddingHorizontal: spacing.sm,
   },
   failedDiscard: { fontSize: fontSize.sm - 1, color: colors.inkFaint },
   // Pulled up over the bubble's lower edge, the standard chat treatment: the

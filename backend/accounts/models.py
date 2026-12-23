@@ -55,6 +55,8 @@ class User(AbstractUser):
     avatar_thumb = models.ImageField(
         upload_to=avatar_thumb_upload_to, null=True, blank=True
     )
+    # Bytes, both files together. Counts towards their photo storage.
+    avatar_size = models.PositiveIntegerField(default=0, editable=False)
 
     # Whether *you* share read receipts in messaging (Phase 9b M4).
     #

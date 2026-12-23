@@ -88,6 +88,8 @@ class PostImage(models.Model):
     )
     image = models.ImageField(upload_to=post_image_upload_to)
     thumbnail = models.ImageField(upload_to=post_thumb_upload_to)
+    # Bytes on disk, both files together. Adds up to a person's photo storage.
+    size = models.PositiveIntegerField(default=0)
     width = models.PositiveIntegerField()
     height = models.PositiveIntegerField()
     created_at = models.DateTimeField(auto_now_add=True)
@@ -702,6 +704,8 @@ class MessageAttachment(models.Model):
     kind = models.CharField(max_length=16, choices=Kind.choices, default=Kind.IMAGE)
     file = models.FileField(upload_to=message_attachment_upload_to)
     thumbnail = models.FileField(upload_to=message_attachment_thumb_upload_to)
+    # Bytes on disk, both files together. Adds up to a person's photo storage.
+    size = models.PositiveIntegerField(default=0)
     width = models.PositiveIntegerField()
     height = models.PositiveIntegerField()
     created_at = models.DateTimeField(auto_now_add=True)
@@ -887,6 +891,60 @@ class ProfileAccess(models.Model):
 
     def __str__(self):
         return f"{self.viewer_id} → {self.person_id} until {self.expires_at}"
+
+
+# How long after being turned down before the same person can be asked again.
+REJECTED_REQUEST_LIFETIME = timedelta(days=90)
+
+
+class RejectedRequest(models.Model):
+    """``requestee`` turned down a connection request from ``requester``, who
+    can't send another until ``expires_at``.
+
+    One-directional: the person who said no can still ask, which deletes this.
+    Expired rows are deleted whenever a new one is written.
+    """
+
+    requester = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="+"
+    )
+    requestee = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="+"
+    )
+    expires_at = models.DateTimeField(db_index=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["requester", "requestee"], name="unique_rejected_request"
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.requester_id} → {self.requestee_id} until {self.expires_at}"
+
+
+class UsageCounter(models.Model):
+    """How much of one kind of thing a person has done lately. See
+    ``api.limits.spend``, the only thing that reads or writes it."""
+
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="+"
+    )
+    # A key of ``settings.USAGE_LIMITS``.
+    kind = models.CharField(max_length=32)
+    used = models.PositiveIntegerField(default=0)
+    resets_at = models.DateTimeField()
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["user", "kind"], name="unique_usage_counter"
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.user_id} {self.kind}: {self.used}"
 
 
 class Participant(models.Model):
@@ -1201,6 +1259,7 @@ class Group(models.Model):
     avatar_thumb = models.ImageField(
         upload_to=group_avatar_thumb_upload_to, null=True, blank=True
     )
+    avatar_size = models.PositiveIntegerField(default=0, editable=False)
     creator = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         # Keep the group (and its timeline) if the creator's account is deleted —
@@ -2166,6 +2225,8 @@ class EventPhoto(models.Model):
     )
     image = models.ImageField(upload_to=event_photo_upload_to)
     thumbnail = models.ImageField(upload_to=event_photo_thumb_upload_to)
+    # Bytes on disk, both files together. Adds up to a person's photo storage.
+    size = models.PositiveIntegerField(default=0)
     width = models.PositiveIntegerField()
     height = models.PositiveIntegerField()
     created_at = models.DateTimeField(auto_now_add=True)

@@ -926,6 +926,29 @@ isn't blocked. A tripped limit is a clean `429`. Two non-obvious decisions:
   worker its own counter, inflating the real limit ~3×. `entrypoint.prod.sh` runs
   `createcachetable`. Dev keeps `LocMemCache` (single-process runserver).
 
+### Usage limits
+
+What one signed-in person can do: connection requests, posts, photos, comments,
+messages and new groups, plus requests waiting at once and total photo storage.
+The numbers are in `settings.py` (`USAGE_LIMITS` and below), each with a lower
+one for an account's first 7 days, and each settable by environment variable
+(`DJANGO_LIMIT_POSTS`, `DJANGO_LIMIT_POSTS_NEW`). The code is `api/limits.py`.
+
+- **Counted in the database (`UsageCounter`), not by DRF's throttles**, which
+  count requests: ten photos in one post have to count as ten. A count starts at the first use
+  and resets a minute or a day later. Deleting something doesn't give it back.
+- **A refusal is a `429`** with a `Retry-After` header and a `detail` written for
+  the person, which both clients show. A failed message waits for a tap on Retry;
+  neither client resends by itself.
+- **Accepting a connection request is never limited**, only sending one. For what
+  happens after a request is turned down, see
+  [connections.md](connections.md).
+- **Photo storage** is the sum of the `size` kept on each photo row, so deleting
+  a photo frees its space. A group's picture counts towards its creator.
+- **Photos are refused when the disk is 85% full** (`503`;
+  `DJANGO_MEDIA_DISK_MAX_PERCENT`), because the database shares it. Off when
+  `DEBUG` is on. The alert at 70% is in [deploy.md](../deploy.md).
+
 ### Account/email enumeration — closed at sign-up
 
 A duplicate-email sign-up returns the **identical** "verify your email" 201 as a

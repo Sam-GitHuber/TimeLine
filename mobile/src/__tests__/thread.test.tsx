@@ -685,6 +685,8 @@ it('keeps a failed message in place with Retry and Discard', async () => {
   await fireEvent.press(screen.getByLabelText('Send'));
 
   expect(await screen.findByText('Not sent')).toBeTruthy();
+  // With the server's reason, or Retry can only disappoint.
+  expect(screen.getByText('Nope.')).toBeTruthy();
   expect(screen.getByText('lost?')).toBeTruthy();
   expect(screen.getByLabelText('Try sending again')).toBeTruthy();
 

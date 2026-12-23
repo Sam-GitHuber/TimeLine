@@ -63,6 +63,7 @@ from api.views import (
     visible_messages_for,
 )
 
+from .limits import spend
 from .models import (
     Block,
     Comment,
@@ -1020,6 +1021,8 @@ class ReplyVisibilityTests(APITestCase):
             )
             chain.append(parent)
 
+        # The first comment also creates your usage counter; measure after that.
+        self._reply_to(chain[0].id)
         with CaptureQueriesContext(connection) as ctx:
             resp = self._reply_to(chain[1].id)
         self.assertEqual(resp.status_code, status.HTTP_201_CREATED)
@@ -13305,6 +13308,8 @@ class EventPhotoNotificationTests(EventPhotoBase):
         self._going_crowd(small, 2, self.me)
         big = self.make_event(title="Big")
         self._going_crowd(big, 12, self.me)
+        # The first upload also creates your usage counter; measure after that.
+        spend(self.me, "photos")
 
         self.client.force_authenticate(self.me)
         counts = []
