@@ -287,6 +287,8 @@ else:
         "default": {
             "BACKEND": "django.core.cache.backends.db.DatabaseCache",
             "LOCATION": "timeline_cache",
+            # Room for every caller's rate-limit counts.
+            "OPTIONS": {"MAX_ENTRIES": 20_000},
         }
     }
 
@@ -378,6 +380,15 @@ REST_FRAMEWORK = {
         # admin's approval queue. Matched to resend_verification below — the two
         # send the same mail.
         "register": os.environ.get("DJANGO_THROTTLE_REGISTER", "5/min"),
+        # fetch the calculation to do before signing up (per-IP). One a visit, plus
+        # one for each try that's refused.
+        "sign_up_challenge": os.environ.get(
+            "DJANGO_THROTTLE_SIGN_UP_CHALLENGE", "30/min"
+        ),
+        # sign-ups, resent codes and password resets in a day (per-IP, counted
+        # separately). On top of each one's limit per minute. Loose enough for a
+        # household signing up together.
+        "email_day": os.environ.get("DJANGO_THROTTLE_EMAIL_DAY", "20/day"),
         # resend a verification code (per-IP; the caller is anonymous). Blunts
         # using the resend endpoint to spam an inbox / probe. A per-email cooldown
         # (EmailVerificationCode.RESEND_COOLDOWN) guards a single address on top.
@@ -441,6 +452,13 @@ USAGE_LIMITS = {
 }
 # Connection requests waiting for an answer at once.
 WAITING_REQUESTS_LIMIT = usage_limit("WAITING_REQUESTS", 30, 100)
+# Across the whole site, each day. Sign-up emails (first codes and resent ones)
+# must stay well under the email provider's daily allowance, which password resets
+# share. Read by accounts/daily_limits.py.
+SIGN_UP_DAILY_LIMITS = {
+    "sign_ups": env_int("DJANGO_SIGN_UPS_PER_DAY", 50),
+    "sign_up_emails": env_int("DJANGO_SIGN_UP_EMAILS_PER_DAY", 60),
+}
 # Total photos stored, set in megabytes.
 PHOTO_STORAGE_LIMIT = usage_limit("STORAGE_MB", 1024, 5 * 1024, unit=1024 * 1024)
 # Refuse photos once the disk they share with the database is this full. Off in

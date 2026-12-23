@@ -245,7 +245,8 @@ export const api = {
   // Registration creates a *pending* account; it does not log you in. We collect
   // the real name here (there are no usernames), so an approved account has a
   // display name from day one.
-  register: (email, password, firstName, lastName, acceptTerms = false) =>
+  // `botCheck` is the answer from botCheck.js.
+  register: (email, password, firstName, lastName, acceptTerms, botCheck) =>
     request("/api/auth/registration/", {
       method: "POST",
       body: {
@@ -257,6 +258,7 @@ export const api = {
         // Explicit consent to the Terms + privacy policy — required by the
         // backend to create the account (it records when you agreed).
         accept_terms: acceptTerms,
+        altcha: botCheck,
       },
     }),
 
@@ -278,6 +280,8 @@ export const api = {
       method: "POST",
       body: { email },
     }),
+
+  getSignUpChallenge: () => request("/api/auth/registration/challenge/"),
 
   // Begin a forgotten-password reset: email a 6-digit code. Enumeration-safe —
   // always resolves the same way whatever the address (a code is only really

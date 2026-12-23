@@ -42,6 +42,10 @@ dependencies = [
     "pillow-heif>=1.5.0",
     "psycopg[binary]>=3.3.4",
     "requests>=2.34.2",
+    # altcha: makes and checks the small calculation a browser does before it can
+    # sign up (accounts/bot_check.py). MIT, no dependencies, nothing sent to a
+    # third party.
+    "altcha>=2.6.0",
 ]
 
 # Dev-only tooling (linters/scanners). `uv sync` installs these by default;

@@ -72,7 +72,7 @@ the box, revoke tokens *before* you delete the accounts that manage them).
 ### 2. Stop the app on the server
 - [ ] `cd ~/TimeLine && docker compose -f docker-compose.prod.yml down`
 - [ ] Disable the systemd timers so nothing restarts it or runs backups:
-      `sudo systemctl disable --now timeline-autodeploy.timer backup.timer timeline-healthcheck.timer token-flush.timer`
+      `sudo systemctl disable --now timeline-autodeploy.timer backup.timer timeline-healthcheck.timer token-flush.timer unverified-cleanup.timer`
       (skip any you never installed. `send-pushes.timer` was retired in #354 —
       disable it too on a box old enough to still have it; the push drain is now
       the `pushes` container, which the `down` above already stopped.)

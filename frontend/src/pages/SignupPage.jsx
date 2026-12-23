@@ -1,6 +1,7 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useAuth } from "../auth.jsx";
+import { solveBotCheck } from "../botCheck.js";
 import { serverMessage } from "../errors.js";
 import { AuthShell, Field } from "./LoginPage.jsx";
 
@@ -21,6 +22,15 @@ export default function SignupPage() {
   const [error, setError] = useState(null);
   const [submitting, setSubmitting] = useState(false);
 
+  // Started as the page opens, so it's normally done long before the form is.
+  const botCheck = useRef(null);
+  function startBotCheck() {
+    botCheck.current = solveBotCheck();
+    // A failure is dealt with on submit; until then nobody is waiting for it.
+    botCheck.current.catch(() => {});
+  }
+  useEffect(startBotCheck, []);
+
   async function handleSubmit(event) {
     event.preventDefault();
     setError(null);
@@ -30,13 +40,17 @@ export default function SignupPage() {
     }
     setSubmitting(true);
     try {
-      await register(email, password, firstName, lastName, acceptTerms);
+      // If it failed in the background (offline, say), have another go now.
+      const answer = await botCheck.current.catch(solveBotCheck);
+      await register(email, password, firstName, lastName, acceptTerms, answer);
       // Off to enter the 6-digit code. Pass the email so the verify page is
       // pre-addressed (the code entry is the only thing left to do there).
       navigate("/verify-email", { state: { email } });
     } catch (err) {
       setError(serverMessage(err, "Could not create the account."));
       setSubmitting(false);
+      // An answer can only be used once, so have a new one ready.
+      startBotCheck();
     }
   }
 

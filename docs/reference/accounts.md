@@ -517,8 +517,8 @@ which remains the single source of truth the login check reads.
   verified account (and not inside the cooldown). Per-IP throttled
   (`resend_verification` scope, env `DJANGO_THROTTLE_RESEND_VERIFICATION`).
 
-The `verify-email` endpoint isn't scope-throttled — the code's own 5-attempt
-budget is the limiter.
+`verify-email` has a generous per-IP throttle too, but the code's own 5-attempt
+budget is the real limiter.
 
 **Login enforcement** lives in `CustomLoginSerializer` (wired via
 `REST_AUTH["LOGIN_SERIALIZER"]`): after dj-rest-auth's own checks (credentials +
@@ -925,6 +925,33 @@ isn't blocked. A tripped limit is a clean `429`. Two non-obvious decisions:
   — no Redis). The default per-process `LocMemCache` would give each gunicorn
   worker its own counter, inflating the real limit ~3×. `entrypoint.prod.sh` runs
   `createcachetable`. Dev keeps `LocMemCache` (single-process runserver).
+
+### Limits on sign-up
+
+- **A calculation in the browser** (`accounts/bot_check.py`, `botCheck.js`),
+  using [ALTCHA](https://altcha.org) (MIT). The sign-up page fetches a signed
+  challenge from `GET /api/auth/registration/challenge/`, solves it in web workers
+  while the form is filled in, and sends the answer as `altcha`. It takes a second
+  or so and shows nothing. We run it ourselves, so no third party sees who signs
+  up. An answer lasts an hour and works for one sign-up (`UsedBotCheck`); a
+  mistake in the form doesn't use it up.
+- **A daily total for the whole site** (`accounts/daily_limits.py`, `DailyTotal`):
+  50 sign-ups and 60 sign-up emails, first codes and resent ones together. Set by
+  `DJANGO_SIGN_UPS_PER_DAY` and `DJANGO_SIGN_UP_EMAILS_PER_DAY`. The email number
+  must stay well under the provider's daily allowance, which password resets
+  share. When one is reached, people see "We're full for today" and active
+  superusers get one email. Days run midnight to midnight UTC.
+- **A daily limit per connection**, on top of the per-minute ones: 20 each of
+  sign-ups, resent codes and password resets (`DJANGO_THROTTLE_EMAIL_DAY`). An
+  IPv6 /64, which is what one home gets, counts as one address
+  (`accounts/throttling.py`).
+- **All of these run before the email is looked up**, so a refusal is the same
+  whether or not the address has an account. Keep it that way.
+- **Unconfirmed sign-ups are deleted after 7 days** by
+  `manage.py delete_unverified_accounts`, run daily
+  ([deploy.md](../deploy.md#unconfirmed-sign-ups-daily)). Anyone who has confirmed
+  an email, including people waiting for approval, is left alone, and so are
+  accounts with no `EmailAddress` row (`createsuperuser`, `seed_demo`).
 
 ### Usage limits
 

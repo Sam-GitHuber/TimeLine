@@ -17,13 +17,17 @@ from rest_framework.views import APIView
 from rest_framework_simplejwt.utils import datetime_from_epoch
 from rest_framework_simplejwt.views import TokenRefreshView
 
+from . import bot_check, daily_limits
 from .email import send_password_reset_code, send_verification_code
 from .models import EmailVerificationCode, PasswordResetCode, generate_code
+from .throttling import AddressThrottle, DailyEmailThrottle
 from .tokens import MobileRefreshToken, MobileTokenRefreshSerializer
 
 User = get_user_model()
 
 logger = logging.getLogger(__name__)
+
+FULL_TODAY = "We're full for today. Please try again tomorrow."
 
 
 def _deliver_code(user, code):
@@ -71,7 +75,7 @@ class ThrottledLoginView(LoginView):
     through a password list. Rate lives in ``DEFAULT_THROTTLE_RATES['login']``.
     """
 
-    throttle_classes = [ScopedRateThrottle]
+    throttle_classes = [AddressThrottle]
     throttle_scope = "login"
 
 
@@ -157,6 +161,19 @@ class ThrottledPasswordChangeView(PasswordChangeView):
     throttle_scope = "password_change"
 
 
+class SignUpChallengeView(APIView):
+    """The calculation a browser does before signing up. See ``bot_check``."""
+
+    permission_classes = [AllowAny]
+    throttle_classes = [AddressThrottle]
+    throttle_scope = "sign_up_challenge"
+
+    def get(self, request):
+        return Response(
+            bot_check.new_challenge(), headers={"Cache-Control": "no-store"}
+        )
+
+
 class InactiveRegisterView(RegisterView):
     """Sign-up that creates a *pending* account and does not log anyone in.
 
@@ -177,10 +194,22 @@ class InactiveRegisterView(RegisterView):
     without the two lines below this endpoint had no limit whatsoever.
     """
 
-    throttle_classes = [ScopedRateThrottle]
+    throttle_classes = [AddressThrottle]
     throttle_scope = "register"
 
+    def create(self, request, *args, **kwargs):
+        answer = request.data.get("altcha") if hasattr(request.data, "get") else None
+        self.solved = bot_check.check(answer)
+        return super().create(request, *args, **kwargs)
+
     def perform_create(self, serializer):
+        # The form is good, so now it counts. All of this comes before looking at
+        # whether the email is taken, so a refusal can't reveal that either.
+        bot_check.use_up(self.solved)
+        DailyEmailThrottle.enforce(self.request, self)
+        daily_limits.refuse_if_full(daily_limits.SIGN_UP_EMAILS, FULL_TODAY)
+        daily_limits.add(daily_limits.SIGN_UPS, FULL_TODAY)
+        daily_limits.add(daily_limits.SIGN_UP_EMAILS, FULL_TODAY)
         # is_active=False is set inside the serializer's save().
         user = serializer.save(self.request)
         # Email a verification code — but ONLY on a real creation. A duplicate
@@ -221,7 +250,7 @@ class VerifyEmailCodeView(APIView):
     # only guards a single known code, so it does nothing against an attacker
     # hammering the endpoint across many emails. Keyed on IP (caller is anonymous),
     # same rationale as login. Rate in DEFAULT_THROTTLE_RATES['verify_email'].
-    throttle_classes = [ScopedRateThrottle]
+    throttle_classes = [AddressThrottle]
     throttle_scope = "verify_email"
 
     GENERIC_ERROR = {"detail": "That code is invalid or has expired."}
@@ -259,7 +288,7 @@ class ResendVerificationView(APIView):
     """
 
     permission_classes = [AllowAny]
-    throttle_classes = [ScopedRateThrottle]
+    throttle_classes = [AddressThrottle]
     throttle_scope = "resend_verification"
 
     GENERIC_OK = {
@@ -267,6 +296,10 @@ class ResendVerificationView(APIView):
     }
 
     def post(self, request):
+        DailyEmailThrottle.enforce(request, self)
+        no_more = "We can't send any more codes today. Please try again tomorrow."
+        # The same answer whatever the email, so before looking it up.
+        daily_limits.refuse_if_full(daily_limits.SIGN_UP_EMAILS, no_more)
         email = (request.data.get("email") or "").strip()
         user = User.objects.filter(email__iexact=email).first()
         if user is not None and not EmailAddress.objects.filter(
@@ -274,6 +307,7 @@ class ResendVerificationView(APIView):
         ).exists():
             code = EmailVerificationCode.issue_if_due(user)
             if code is not None:
+                daily_limits.add(daily_limits.SIGN_UP_EMAILS, no_more)
                 _deliver_code(user, code)
         return Response(self.GENERIC_OK)
 
@@ -306,7 +340,7 @@ class PasswordResetRequestView(APIView):
     """
 
     permission_classes = [AllowAny]
-    throttle_classes = [ScopedRateThrottle]
+    throttle_classes = [AddressThrottle]
     throttle_scope = "password_reset"
 
     GENERIC_OK = {
@@ -314,6 +348,7 @@ class PasswordResetRequestView(APIView):
     }
 
     def post(self, request):
+        DailyEmailThrottle.enforce(request, self)
         email = (request.data.get("email") or "").strip()
         user = User.objects.filter(email__iexact=email).first()
         issued = None
@@ -354,7 +389,7 @@ class PasswordResetConfirmView(APIView):
     """
 
     permission_classes = [AllowAny]
-    throttle_classes = [ScopedRateThrottle]
+    throttle_classes = [AddressThrottle]
     throttle_scope = "password_reset_confirm"
 
     GENERIC_ERROR = {"detail": "That code is invalid or has expired."}
