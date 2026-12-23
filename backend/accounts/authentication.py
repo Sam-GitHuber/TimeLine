@@ -1,4 +1,4 @@
-"""Cookie authentication that doesn't lock you out when your user is gone.
+"""Cookie authentication that doesn't lock you out of the login page.
 
 DRF authenticates *before* it checks permissions, and a browser sends the
 ``timeline-auth`` cookie automatically on every request — including the login
@@ -27,9 +27,12 @@ Deliberately narrow:
 
 - **Bearer tokens still 401.** A native client sends the header on purpose and
   handles 401 by re-authenticating — there's no automatic-resend trap to escape.
-- **Every other failure still 401s.** Expired, tampered, wrong-signature, and
-  in particular ``is_active=False`` (the admin-approval / ban gate) all raise as
-  before. Only ``user_not_found`` is special-cased.
+- **Every other failure still 401s**: expired, tampered, wrong signature.
+
+**An account that isn't active is treated the same way**, for the same reason. A
+suspended person's browser still sends its cookie, and the 401 would stop them
+reaching the login page's explanation, or stop someone else using that browser
+from logging in. Anonymous gets them nothing: protected endpoints still refuse.
 
 See docs/reference/accounts.md.
 """
@@ -59,7 +62,7 @@ def _failure_code(exc):
 
 
 class ResilientJWTCookieAuthentication(JWTCookieAuthentication):
-    """Treats a cookie for a deleted user as anonymous rather than a 401."""
+    """Treats a cookie for a deleted or inactive user as anonymous, not a 401."""
 
     def authenticate(self, request):
         try:
@@ -70,6 +73,6 @@ class ResilientJWTCookieAuthentication(JWTCookieAuthentication):
             # can't drift from which path actually produced the token.
             if self.get_header(request) is not None:
                 raise  # Bearer (mobile): a 401 is correct.
-            if _failure_code(exc) != "user_not_found":
-                raise  # expired / tampered / inactive: still a 401.
+            if _failure_code(exc) not in ("user_not_found", "user_inactive"):
+                raise  # expired / tampered: still a 401.
             return None  # Anonymous — login can now proceed.

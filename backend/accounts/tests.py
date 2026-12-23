@@ -1726,9 +1726,9 @@ class StaleAuthCookieTests(APITestCase):
 
         self.assertEqual(resp.status_code, status.HTTP_401_UNAUTHORIZED)
 
-    def test_cookie_for_a_deactivated_user_still_401s(self):
-        # is_active=False is the admin-approval / ban gate. It must keep
-        # failing hard rather than degrading to anonymous.
+    def test_cookie_for_a_deactivated_user_is_still_refused(self):
+        # As nobody, rather than at the auth layer, so the login page still works
+        # in that browser. See SuspensionTests.
         token = str(AccessToken.for_user(self.user))
         User.objects.filter(pk=self.user.pk).update(is_active=False)
         self.client.cookies[AUTH_COOKIE] = token
@@ -1736,6 +1736,7 @@ class StaleAuthCookieTests(APITestCase):
         resp = self.client.get(USER_URL)
 
         self.assertEqual(resp.status_code, status.HTTP_401_UNAUTHORIZED)
+        self.assertEqual(resp.data["detail"].code, "not_authenticated")
 
     def test_login_recovers_under_real_csrf_enforcement(self):
         # The other tests use the default APIClient, which sets

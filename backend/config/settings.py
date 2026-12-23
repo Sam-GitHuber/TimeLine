@@ -597,6 +597,8 @@ DEFAULT_FROM_EMAIL = os.environ.get(
 )
 # Address for Django's own error mail (distinct from user-facing mail); align it.
 SERVER_EMAIL = os.environ.get("SERVER_EMAIL", DEFAULT_FROM_EMAIL)
+# Where members can write to us. The same address as on the Terms page.
+SUPPORT_EMAIL = os.environ.get("SUPPORT_EMAIL", "timeline.support@icloud.com")
 
 # CORS — which browser origins may call this API.
 # The React dev server (Vite) runs on :5173. Comma-separated list via env.

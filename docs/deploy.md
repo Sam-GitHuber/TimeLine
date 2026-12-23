@@ -520,8 +520,9 @@ Members can flag content and delete their own accounts (Phase 7 legal gate).
   The report itself carries a **snapshot** of the flagged text, taken when it was
   reported, and that's all you get. So the action isn't “delete the content”
   (you can't, and deletion is the sender's own soft-delete) — it's judging the
-  **person**: warn them, deactivate the account (`is_active` off in **Accounts ›
-  Users**), or dismiss. Then set the status as above.
+  **person**: warn them, suspend the account, or dismiss. Then set the status as above.
+
+- **Suspending someone** is below. It hides their posts and can be undone.
 
 - **Account deletion is self-service and permanent.** A member deletes their own
   account from **Settings** (password-reconfirmed). It hard-deletes their account
@@ -540,6 +541,31 @@ Members can flag content and delete their own accounts (Phase 7 legal gate).
   until they age out (~30 days) — this is stated in the privacy policy. There’s no
   need (and no clean way) to surgically scrub a single account from historical
   encrypted backups; they roll over on their own.
+
+### Suspending someone
+
+Use their email address or account number. The reason is recorded, and they can ask
+to see it, so write it with that in mind.
+
+```bash
+docker compose -f docker-compose.prod.yml exec -T backend python manage.py \
+  suspend_user them@example.com --reason "Spam to people they don't know" --by Sam
+
+docker compose -f docker-compose.prod.yml exec -T backend python manage.py \
+  reinstate_user them@example.com --reason "Appeal accepted" --by Sam
+
+# new accounts from the last week, and where each one stands
+docker compose -f docker-compose.prod.yml exec -T backend python manage.py \
+  list_recent_signups
+
+# everyone who can't log in, and why
+docker compose -f docker-compose.prod.yml exec -T backend python manage.py \
+  list_recent_signups --inactive
+```
+
+Don't turn off `is_active` by hand: that makes them look like a new sign-up waiting
+for approval. See
+[reference/accounts.md](reference/accounts.md#suspension).
 
 ## Single-disk hosts (`TIMELINE_REQUIRE_DATA_MOUNT`)
 

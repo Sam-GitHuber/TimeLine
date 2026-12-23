@@ -476,6 +476,30 @@ The who-am-I payload exposes `is_staff` (read-only) so the app nav can show an
 server-side. In production `/admin/` is further restricted to the LAN — see
 [deploy.md](../deploy.md).
 
+## Suspension
+
+A suspended account has `suspended_at` set as well as `is_active=False`. Both
+matter: being inactive is what already keeps someone out and hides their posts,
+and `suspended_at` is what tells them apart from a person waiting for approval. A
+database constraint stops a suspended account ever being active, so nothing that
+approves people can let one back in.
+
+It's done with commands on the server ([deploy.md](../deploy.md#suspending-someone)),
+through `accounts/suspension.py`:
+
+- **Suspending signs them out everywhere.** Their refresh tokens are blacklisted
+  and their devices stop getting notifications. If they're let back in, a sign-in
+  from before can't be renewed, so it ends within a day. Admin accounts can't be
+  suspended.
+- **At login they're told**, and given `SUPPORT_EMAIL` to write to, but only after
+  the right password. A wrong one gets the same answer as for any account.
+- **A browser still holding their cookie counts as logged out** rather than
+  getting an error, so it can reach that message
+  (`accounts/authentication.py`).
+- **Reinstating makes the account active**, even if it had never been approved.
+- **Every action is recorded** in `ModerationAction`: what, who, when and why. The
+  record stays if the account is deleted.
+
 ## Email verification (6-digit code)
 
 Email is our sole login identifier, so we confirm a member actually controls the

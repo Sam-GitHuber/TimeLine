@@ -1,10 +1,12 @@
 from allauth.account.adapter import get_adapter
+from allauth.account.auth_backends import AuthenticationBackend
 from allauth.account.models import EmailAddress
 from dj_rest_auth.registration.serializers import RegisterSerializer
 from dj_rest_auth.serializers import LoginSerializer as BaseLoginSerializer
 from dj_rest_auth.serializers import (
     UserDetailsSerializer as BaseUserDetailsSerializer,
 )
+from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.db import transaction
 from django.utils import timezone
@@ -123,6 +125,21 @@ class CustomLoginSerializer(BaseLoginSerializer):
     SPA offer a resend/verify path. This does mean login confirms an address is a
     member, the same small leak login already has for approval status.
     """
+
+    def authenticate(self, **kwargs):
+        # allauth sets aside someone whose password was right but who isn't active.
+        # Emptied first, as what's there could be left over from another request.
+        AuthenticationBackend.unstash_authenticated_user()
+        user = super().authenticate(**kwargs)
+        refused = AuthenticationBackend.unstash_authenticated_user()
+        if user is None and refused is not None and refused.suspended_at:
+            # Only after the right password, so nobody else can learn of it.
+            raise serializers.ValidationError(
+                "This account is suspended. If you think that's a mistake, email "
+                f"{settings.SUPPORT_EMAIL}.",
+                code="suspended",
+            )
+        return user
 
     def validate(self, attrs):
         attrs = super().validate(attrs)

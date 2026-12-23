@@ -96,7 +96,24 @@ class User(AbstractUser):
     # acceptance", not "accepted at the epoch".
     tos_accepted_at = models.DateTimeField(null=True, blank=True)
 
+    # Set while someone is suspended, which is different from waiting to be
+    # approved: both are ``is_active=False``, so everything that already leaves
+    # out inactive people leaves them out too. Change these only through
+    # ``accounts.suspension``. The reason is for us; the person never sees it here.
+    suspended_at = models.DateTimeField(null=True, blank=True, editable=False)
+    suspension_reason = models.TextField(blank=True, default="", editable=False)
+
     objects = UserManager()
+
+    class Meta(AbstractUser.Meta):
+        constraints = [
+            # Whatever activates an account can't let a suspended person back in.
+            models.CheckConstraint(
+                condition=models.Q(suspended_at__isnull=True)
+                | models.Q(is_active=False),
+                name="suspended_accounts_are_inactive",
+            ),
+        ]
 
     def __str__(self):
         return self.email
@@ -275,3 +292,32 @@ class DailyTotal(models.Model):
 
     def __str__(self):
         return f"{self.kind} on {self.day}: {self.total}"
+
+
+class ModerationAction(models.Model):
+    """A record of something we did to a member: who did it, when and why.
+
+    Kept if the account is later deleted, with ``user_number`` to say which
+    account it was about. The person has a right to ask what we hold on them, so
+    write reasons as if they will read them.
+    """
+
+    class Kind(models.TextChoices):
+        SUSPENDED = "suspended", "Suspended"
+        REINSTATED = "reinstated", "Reinstated"
+
+    kind = models.CharField(max_length=20, choices=Kind.choices)
+    user = models.ForeignKey(
+        User, on_delete=models.SET_NULL, null=True, related_name="moderation_actions"
+    )
+    user_number = models.PositiveBigIntegerField()
+    # A name rather than an account: these are done with commands on the server.
+    done_by = models.CharField(max_length=100)
+    reason = models.TextField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at", "-id"]
+
+    def __str__(self):
+        return f"{self.kind} #{self.user_number} by {self.done_by}"
