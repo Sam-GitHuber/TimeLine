@@ -148,7 +148,7 @@ eas build --profile production --platform ios
 - **Bump `version` in `app.json` yourself, once per App Store release.** Nothing
   does it for you. Once a version is live on the App Store, Apple accepts no more
   builds under that number, TestFlight included, and says so only at submit, after
-  the build. `1.0.0` went live on 2026-11-15, so the next build is `1.0.1`.
+  the build. `1.0.1` went to App Review on 2026-12-23, so the next build is `1.1.0`.
 - Uploads and builds in EAS's cloud, ~10–15 min. Ends with a green ✔ and an
   `.ipa` URL.
 - A *"you have uncommitted changes"* warning is fine if it's only untracked/aside
