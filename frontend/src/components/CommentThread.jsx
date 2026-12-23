@@ -354,13 +354,17 @@ function CommentNode({
                 onDone={() => setEditing(false)}
               />
             ) : (
-              <p className="mt-1 whitespace-pre-wrap break-words text-[0.95rem] leading-relaxed text-ink">
+              <p
+                className={`mt-1 whitespace-pre-wrap break-words text-[0.95rem] leading-relaxed ${
+                  comment.is_removed ? "italic text-ink-faint" : "text-ink"
+                }`}
+              >
                 {comment.text}
               </p>
             )}
 
             <div className="mt-1.5 flex items-center gap-4 text-sm font-medium text-ink-faint">
-              {!isDeleted && (
+              {!isDeleted && !comment.is_removed && (
                 <button
                   type="button"
                   onClick={() => {
@@ -387,20 +391,22 @@ function CommentNode({
                   {(close) =>
                     isOwner ? (
                       <>
-                        <MenuItem
-                          onClick={() => {
-                            close();
-                            setEditing(true);
-                            // One write box per comment. Editing and replying
-                            // both put a textarea on the same node, and two open
-                            // at once is a muddle about which one Cancel belongs
-                            // to — worse on the phone, where hardware back would
-                            // close whichever happened to be opened last.
-                            setShowReply(false);
-                          }}
-                        >
-                          Edit
-                        </MenuItem>
+                        {!comment.is_removed && (
+                          <MenuItem
+                            onClick={() => {
+                              close();
+                              setEditing(true);
+                              // One write box per comment. Editing and replying
+                              // both put a textarea on the same node, and two open
+                              // at once is a muddle about which one Cancel belongs
+                              // to — worse on the phone, where hardware back would
+                              // close whichever happened to be opened last.
+                              setShowReply(false);
+                            }}
+                          >
+                            Edit
+                          </MenuItem>
+                        )}
                         <MenuItem
                           danger
                           onClick={() => {
@@ -455,7 +461,7 @@ function CommentNode({
               )}
             </div>
 
-            {!isDeleted && (
+            {!isDeleted && !comment.is_removed && (
               <ReactionBar
                 commentId={comment.id}
                 reactions={comment.reactions}

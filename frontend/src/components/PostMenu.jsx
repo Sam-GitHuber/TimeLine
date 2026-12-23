@@ -17,7 +17,7 @@ import { ReportModal } from "./ReportModal.jsx";
 // The menu itself (portal, positioning, click-outside) lives in `OverflowMenu`,
 // shared with the comment menu — see there for why it's a `role="dialog"`
 // popover rather than an ARIA menu.
-export default function PostMenu({ postId, authorId, onEdit }) {
+export default function PostMenu({ postId, authorId, isRemoved = false, onEdit }) {
   const { user } = useAuth();
   const queryClient = useQueryClient();
   const [reporting, setReporting] = useState(false);
@@ -47,14 +47,16 @@ export default function PostMenu({ postId, authorId, onEdit }) {
         {(close) =>
           isOwner ? (
             <>
-              <MenuItem
-                onClick={() => {
-                  close();
-                  onEdit();
-                }}
-              >
-                Edit
-              </MenuItem>
+              {!isRemoved && (
+                <MenuItem
+                  onClick={() => {
+                    close();
+                    onEdit();
+                  }}
+                >
+                  Edit
+                </MenuItem>
+              )}
               <MenuItem
                 danger
                 onClick={() => {

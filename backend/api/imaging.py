@@ -124,6 +124,10 @@ def event_photo_thumb_upload_to(instance, filename):
     return _uuid_name("events/thumbs", filename)
 
 
+def kept_file_upload_to(instance, filename):
+    return _uuid_name("kept", filename)
+
+
 def avatar_upload_to(instance, filename):
     return _uuid_name("avatars", filename)
 

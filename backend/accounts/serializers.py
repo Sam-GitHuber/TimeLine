@@ -183,6 +183,8 @@ class UserDetailsSerializer(BaseUserDetailsSerializer):
     avatar_url = serializers.SerializerMethodField()
     avatar_thumb = serializers.SerializerMethodField()
     remove_avatar = serializers.BooleanField(write_only=True, required=False)
+    # Notices about things of theirs we've taken down. See ``api.hiding``.
+    removed = serializers.SerializerMethodField()
 
     class Meta(BaseUserDetailsSerializer.Meta):
         fields = (
@@ -196,11 +198,17 @@ class UserDetailsSerializer(BaseUserDetailsSerializer):
             "avatar_url",
             "avatar_thumb",
             "remove_avatar",
+            "removed",
             "is_staff",
             "send_read_receipts",
             "findable_by_name",
         )
         read_only_fields = ("pk", "email", "display_name", "is_staff")
+
+    def get_removed(self, user):
+        from api.hiding import removed_from  # It imports from this app.
+
+        return removed_from(user)
 
     def get_avatar_url(self, obj):
         return absolute_media_url(obj.avatar, self.context.get("request"))

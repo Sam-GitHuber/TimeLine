@@ -498,29 +498,22 @@ as they are.
 
 Members can flag content and delete their own accounts (Phase 7 legal gate).
 
-- **Content reports.** A member's “Report” on a post or comment creates a report
-  row. There is **no web admin in production** (see above), so review them over
-  SSH. List the open queue:
+- **Content reports.** A member's “Report” creates a report row. There is **no web
+  admin in production** (see above), so review them over SSH. List the open ones:
 
   ```bash
   docker compose -f docker-compose.prod.yml exec -T backend python manage.py shell -c \
-    "from api.models import Report; [print(r.id, r.status, r.reason, r.content_object) for r in Report.objects.filter(status='open')]"
+    "from api.models import Report; [print(r.id, r.kind, r.number, 'by account', r.reported_user_number, '|', r.reason, '|', r.reported_text) for r in Report.objects.filter(status='open')]"
   ```
 
-  Read the flagged post/comment, delete it if it breaks the Terms, then set the
-  report's **status** to `resolved` (or `dismissed` if there's nothing to do) to
-  clear the queue. This is more awkward than the old LAN-only admin UI, and that
-  is the accepted cost of not exposing an admin login on a public host — see the
-  admin section above for the options if it ever becomes a real burden.
+  Hide it if it breaks the Terms (below), suspend the person, or do nothing. Then
+  set the report's **status** to `resolved`, or `dismissed` if you did nothing.
 
-- **A reported *message* works differently, on purpose.** You can't open the
-  message or its conversation — the admin shows no message text anywhere else
-  (Phase 9b; see
-  [reference/messaging.md](reference/messaging.md#moderation-a-report-is-the-only-window)).
-  The report itself carries a **snapshot** of the flagged text, taken when it was
-  reported, and that's all you get. So the action isn't “delete the content”
-  (you can't, and deletion is the sender's own soft-delete) — it's judging the
-  **person**: warn them, suspend the account, or dismiss. Then set the status as above.
+- **For a message, the copy in the report is all you get.** You can't open the
+  conversation, on purpose. See
+  [reference/messaging.md](reference/messaging.md#moderation-a-report-is-the-only-window).
+
+- **Hiding something** is below. It can be undone, and its author is told.
 
 - **Suspending someone** is below. It hides their posts and can be undone.
 
@@ -541,6 +534,29 @@ Members can flag content and delete their own accounts (Phase 7 legal gate).
   until they age out (~30 days) — this is stated in the privacy policy. There’s no
   need (and no clean way) to surgically scrub a single account from historical
   encrypted backups; they roll over on their own.
+
+### Hiding something
+
+Name what it is and its number, both shown in the report. The kinds are `post`,
+`comment`, `message`, `event-photo`, `profile-photo` and `bio`. For the last two the
+number is the account's.
+
+```bash
+docker compose -f docker-compose.prod.yml exec -T backend python manage.py \
+  hide_content post 12 --reason "Someone else's photo" --by Sam
+
+docker compose -f docker-compose.prod.yml exec -T backend python manage.py \
+  restore_content post 12 --reason "Appeal accepted" --by Sam
+
+# keep a copy whatever its author does; --stop to end that
+docker compose -f docker-compose.prod.yml exec -T backend python manage.py \
+  keep_content post 12 --reason "Reported to the police" --by Sam
+```
+
+The copy is deleted after 37 days, or when the account is, unless it's marked to be
+kept or a report about it is still open. The daily job in
+`deploy/unverified-cleanup.service` does that. More in
+[reference/moderation.md](reference/moderation.md).
 
 ### Suspending someone
 

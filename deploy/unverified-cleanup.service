@@ -1,4 +1,5 @@
-# systemd service: delete sign-ups whose email was never confirmed within 7 days.
+# systemd service: delete sign-ups whose email was never confirmed within 7 days,
+# and copies of hidden content that nobody needs to look at any more.
 # Paired with unverified-cleanup.timer, which triggers it daily.
 #
 # Install:
@@ -10,7 +11,7 @@
 # Runs as the DEPLOY USER (not root): it needs docker-group access to exec into
 # the running backend container.
 [Unit]
-Description=TimeLine: delete unconfirmed sign-ups
+Description=TimeLine: delete unconfirmed sign-ups and old hidden content
 Requires=docker.service
 After=docker.service
 
@@ -20,4 +21,5 @@ Type=oneshot
 User=<user>
 WorkingDirectory=/home/<user>/TimeLine
 ExecStart=/usr/bin/docker compose -f docker-compose.prod.yml exec -T backend python manage.py delete_unverified_accounts
+ExecStart=/usr/bin/docker compose -f docker-compose.prod.yml exec -T backend python manage.py delete_old_hidden_content
 TimeoutStartSec=600

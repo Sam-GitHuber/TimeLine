@@ -368,7 +368,7 @@ class ReportAdmin(admin.ModelAdmin):
     )
     list_select_related = ("reporter", "post", "comment", "message")
     list_filter = ("status", "created_at")
-    # Deliberately not ``message_text``: searching it would turn the queue into a
+    # Deliberately not ``reported_text``: searching it would turn the queue into a
     # keyword search over reported private messages.
     search_fields = ("reason", "reporter__email")
     ordering = ("-created_at",)
@@ -378,7 +378,7 @@ class ReportAdmin(admin.ModelAdmin):
         "target",
         "reporter",
         "reason",
-        "message_text",
+        "reported_text",
         "message_photos",
         "status",
         "created_at",
@@ -387,7 +387,7 @@ class ReportAdmin(admin.ModelAdmin):
         "target",
         "reporter",
         "reason",
-        "message_text",
+        "reported_text",
         "message_photos",
         "created_at",
     )
@@ -408,17 +408,11 @@ class ReportAdmin(admin.ModelAdmin):
         Without this, reporting an abusive image produced a queue entry with an
         empty snapshot and no way to see what was flagged — which would have
         meant photo abuse was the one thing the moderation path couldn't act on.
-        Same window, same justification as ``message_text``: the reporter chose
+        Same window, same justification as ``reported_text``: the reporter chose
         to show the maintainer this specific message.
 
-        **Two differences from the text snapshot, both deliberate.** This is a
-        *live* read of the message's attachments, not a copy taken at report
-        time — we don't duplicate someone's photo into a second place on disk to
-        hold as evidence. So if the sender deletes the message the photos are
-        genuinely gone (M7 hard-deletes attachment files on delete) and this goes
-        empty, where ``message_text`` would still hold its snapshot. That's the
-        honest trade: "deleted" meaning the picture is really gone is worth more
-        than a moderation queue that keeps its own copy of it.
+        A live read of the message, so it's empty once the message is deleted or
+        hidden. The photos are then in ``KeptContent`` (see ``api.hiding``).
 
         Thumbnails only, at thumbnail size. Enough to judge a report, and it
         avoids putting a full-size private photo on screen while triaging.
