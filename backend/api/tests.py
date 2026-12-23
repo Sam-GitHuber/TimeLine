@@ -59,6 +59,7 @@ from api.views import (
     deactivate,
     must_connect_with,
     promote_participants,
+    remember_found,
     visible_messages_for,
 )
 
@@ -126,6 +127,12 @@ def make_connection(requester, requestee, status=ACCEPTED):
     return Connection.objects.create(
         requester=requester, requestee=requestee, status=status
     )
+
+
+def make_found(viewer, person):
+    """``viewer`` opened ``person``'s invite link or found them by name, so may
+    open their profile and ask to connect."""
+    remember_found(viewer, [person.pk])
 
 
 def comments_url(post):
@@ -400,6 +407,7 @@ class ConnectRequestTests(APITestCase):
         self.me = make_user("me@example.com")
         self.other = make_user("other@example.com")
         self.other_post = Post.objects.create(author=self.other, text="hi")
+        make_found(self.me, self.other)
         self.client.force_authenticate(self.me)
 
     def test_connect_creates_a_pending_request_not_an_accepted_connection(self):
@@ -567,8 +575,8 @@ class UserListTests(APITestCase):
         # No email is exposed to other members.
         self.assertNotIn("email", other_row)
 
-    def test_connection_status_reflects_all_four_states(self):
-        none_user = make_user("stranger@example.com")
+    def test_lists_each_relationship_and_no_strangers(self):
+        make_user("stranger@example.com")
         requested_user = make_user("requested-target@example.com")
         incoming_user = make_user("asked-me@example.com")
         connected_user = make_user("friend@example.com")
@@ -582,13 +590,18 @@ class UserListTests(APITestCase):
         resp = self.client.get(USERS_URL)
         by_id = {r["id"]: r["connection_status"] for r in resp.data["results"]}
 
-        self.assertEqual(by_id[none_user.id], "none")
-        self.assertEqual(by_id[requested_user.id], "requested")
-        self.assertEqual(by_id[incoming_user.id], "incoming")
-        self.assertEqual(by_id[connected_user.id], "connected")
+        self.assertEqual(
+            by_id,
+            {
+                requested_user.id: "requested",
+                incoming_user.id: "incoming",
+                connected_user.id: "connected",
+            },
+        )
 
     def test_inactive_users_are_hidden(self):
-        make_user("pending@example.com", is_active=False)
+        make_connection(self.me, self.other)
+        make_connection(self.me, make_user("gone@example.com", is_active=False))
         resp = self.client.get(USERS_URL)
         visible = {r["id"] for r in resp.data["results"]}
         self.assertEqual(visible, {self.other.pk})
@@ -609,9 +622,9 @@ class UserListTests(APITestCase):
         # `self.other` (from setUp) has no connection, so it's excluded too.
         self.assertNotIn(self.other.pk, ids)
 
-    def test_filter_discover_excludes_existing_connections(self):
-        # Discover is for finding *new* people, so accepted connections drop off
-        # — but pending/incoming requests stay, to act on there.
+    def test_filter_discover_is_open_requests_only(self):
+        # App 1.0 still asks for this. It gets the requests it can act on there,
+        # and never a list of strangers.
         connected = make_user("friend@example.com")
         make_connection(self.me, connected, ACCEPTED)
         pending = make_user("asked@example.com")
@@ -620,10 +633,7 @@ class UserListTests(APITestCase):
         resp = self.client.get(USERS_URL, {"filter": "discover"})
 
         self.assertEqual(resp.status_code, status.HTTP_200_OK)
-        ids = {r["id"] for r in resp.data["results"]}
-        self.assertNotIn(connected.pk, ids)  # already connected → hidden
-        self.assertIn(pending.pk, ids)  # request in flight → still shown
-        self.assertIn(self.other.pk, ids)  # a stranger → shown
+        self.assertEqual([r["id"] for r in resp.data["results"]], [pending.pk])
 
 
 class ProfileGatingTests(APITestCase):
@@ -651,12 +661,18 @@ class ProfileGatingTests(APITestCase):
         resp = self._get_posts(friend)
         self.assertEqual(len(resp.data["results"]), 2)
 
-    def test_stranger_and_pending_requester_see_nothing(self):
-        stranger = make_user("stranger@example.com")
+    def test_reaching_a_profile_without_connecting_shows_no_posts(self):
+        found = make_user("found@example.com")
+        make_found(found, self.owner)
         pending = make_user("pending@example.com")
         make_connection(pending, self.owner, PENDING)
-        self.assertEqual(len(self._get_posts(stranger).data["results"]), 0)
-        self.assertEqual(len(self._get_posts(pending).data["results"]), 0)
+        self.assertEqual(self._get_posts(found).data["results"], [])
+        self.assertEqual(self._get_posts(pending).data["results"], [])
+
+    def test_a_stranger_gets_a_404(self):
+        self.assertEqual(
+            self._get_posts(make_user("stranger@example.com")).status_code, 404
+        )
 
 
 class CommentTests(APITestCase):
@@ -6982,6 +6998,7 @@ class NotificationConnectionFlowTests(APITestCase):
     def setUp(self):
         self.requester = make_user("req@example.com")
         self.owner = make_user("owner@example.com")
+        make_found(self.requester, self.owner)
 
     def test_request_notifies_and_approve_addresses_and_thanks(self):
         self.client.force_authenticate(self.requester)
@@ -7265,6 +7282,7 @@ class FollowEndpointTests(APITestCase):
     def test_cannot_follow_someone_you_are_not_connected_with(self):
         # The whole feature rests on this: following is a notification
         # preference *about a connection*, not a way to watch a stranger.
+        make_found(self.me, self.stranger)
         resp = self.client.post(follow_url(self.stranger))
         self.assertEqual(resp.status_code, status.HTTP_400_BAD_REQUEST)
         self.assertFalse(PostNotificationSubscription.objects.exists())
@@ -7289,9 +7307,14 @@ class FollowEndpointTests(APITestCase):
         # test exercises *this* branch rather than BlockView's cleanup.
         blocked = make_user("blocked@example.com")
         make_connection(self.me, blocked)
-        Block.objects.create(blocker=blocked, blocked=self.me)
+        block = Block.objects.create(blocker=self.me, blocked=blocked)
         resp = self.client.post(follow_url(blocked))
         self.assertEqual(resp.status_code, status.HTTP_403_FORBIDDEN)
+        # The other way round their profile isn't there at all.
+        block.delete()
+        Block.objects.create(blocker=blocked, blocked=self.me)
+        resp = self.client.post(follow_url(blocked))
+        self.assertEqual(resp.status_code, status.HTTP_404_NOT_FOUND)
         self.assertFalse(PostNotificationSubscription.objects.exists())
 
     def test_the_connection_check_holds_a_lock(self):
@@ -7400,6 +7423,7 @@ class FollowOptInTests(APITestCase):
     def setUp(self):
         self.me = make_user("me@example.com")
         self.other = make_user("other@example.com")
+        make_found(self.me, self.other)
 
     def test_a_fresh_database_has_no_subscriptions(self):
         # i.e. no migration seeds any. Migrations have run by the time a test

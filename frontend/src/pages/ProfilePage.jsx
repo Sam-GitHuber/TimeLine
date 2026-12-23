@@ -44,14 +44,17 @@ export default function ProfilePage() {
     api.getUserPosts(userId)
   );
 
-  // Only a real 404 means "no such user". A transient 5xx/network error must
+  // Only a real 404 means they don't exist or you can't open their profile (the
+  // server doesn't say which). A transient 5xx/network error must
   // not masquerade as that — show a retryable error instead of telling someone
   // a user who exists doesn't.
   if (userQuery.isError && userQuery.error?.status === 404) {
     return (
       <div className="px-6 py-16 text-center">
-        <p className="text-lg font-medium text-ink">User not found</p>
-        <p className="mt-1 text-ink-faint">No one here goes by that id.</p>
+        <p className="text-lg font-medium text-ink">This profile isn’t available</p>
+        <p className="mt-1 text-ink-faint">
+          Search for them by name, or ask them for their link.
+        </p>
         <Link
           to="/"
           className="mt-4 inline-block font-medium text-accent-deep hover:underline"

@@ -60,6 +60,7 @@ from .imaging import (
     save_avatar,
 )
 from .models import (
+    PROFILE_ACCESS_LIFETIME,
     Block,
     Comment,
     Connection,
@@ -87,6 +88,7 @@ from .models import (
     PostCommentRead,
     PostImage,
     PostNotificationSubscription,
+    ProfileAccess,
     Reaction,
     Report,
 )
@@ -331,6 +333,76 @@ def can_message(user, other):
     if is_blocked_between(user, other):
         return False
     return other.id in connected_user_ids(user)
+
+
+def viewable_people(user):
+    """Everyone whose profile ``user`` may open — **the** rule, in one place.
+
+    You need a reason to know the person: a connection or a request either way,
+    an active group or a chat you share, or having found them
+    (``ProfileAccess``). Someone who has blocked you is never here; someone *you*
+    blocked is, so you can unblock them.
+
+    This decides who you can reach, not what you see: until you're connected,
+    ``UserListSerializer`` still gives the name only.
+    """
+    my_groups = GroupMembership.objects.filter(user=user, status=ACTIVE)
+    my_chats = Participant.objects.filter(user=user, left_at__isnull=True)
+    found = ProfileAccess.objects.filter(viewer=user, expires_at__gt=timezone.now())
+    return (
+        User.objects.filter(is_active=True)
+        .exclude(pk__in=Block.objects.filter(blocked=user).values("blocker"))
+        .filter(
+            Q(pk=user.pk)
+            | Q(pk__in=Connection.objects.filter(requester=user).values("requestee"))
+            | Q(pk__in=Connection.objects.filter(requestee=user).values("requester"))
+            | Q(
+                pk__in=GroupMembership.objects.filter(
+                    group__in=my_groups.values("group"), status=ACTIVE
+                ).values("user")
+            )
+            | Q(
+                pk__in=Participant.objects.filter(
+                    conversation__in=my_chats.values("conversation"),
+                    left_at__isnull=True,
+                ).values("user")
+            )
+            # A 1:1 is defined by its pair, and may predate Participant rows.
+            | Q(pk__in=Conversation.objects.filter(user_a=user).values("user_b"))
+            | Q(pk__in=Conversation.objects.filter(user_b=user).values("user_a"))
+            | Q(pk__in=Block.objects.filter(blocker=user).values("blocked"))
+            | Q(pk__in=found.values("person"))
+        )
+    )
+
+
+def viewable_person_or_404(user, pk):
+    """The person at ``/users/<pk>/…``, or a 404 that reads the same whether they
+    don't exist or ``user`` just can't open their profile."""
+    person = viewable_people(user).filter(pk=pk).first()
+    if person is None:
+        raise NotFound("This person isn't available.")
+    return person
+
+
+def remember_found(user, person_ids):
+    """Let ``user`` open these people's profiles for a while."""
+    now = timezone.now()
+    ProfileAccess.objects.filter(expires_at__lte=now).delete()
+    ProfileAccess.objects.bulk_create(
+        [
+            ProfileAccess(
+                viewer=user,
+                person_id=person_id,
+                expires_at=now + PROFILE_ACCESS_LIFETIME,
+            )
+            for person_id in person_ids
+            if person_id != user.pk
+        ],
+        update_conflicts=True,
+        unique_fields=["viewer", "person"],
+        update_fields=["expires_at"],
+    )
 
 
 # Group-chat membership states (Phase 6a). Mirrors the ACCEPTED/PENDING and
@@ -1913,27 +1985,23 @@ class UserPostsView(CommentCountMixin, ReactionContextMixin, generics.ListAPIVie
     serializer_class = PostSerializer
 
     def get_queryset(self):
-        # 404 for an unknown/inactive user rather than a silently empty list;
-        # visible_posts then applies the shared private-by-default gate (returns
-        # their posts if we're allowed to see them, otherwise nothing).
-        author = get_object_or_404(User, pk=self.kwargs["pk"], is_active=True)
+        # 404 for someone whose profile you can't open rather than a silently
+        # empty list; visible_posts then applies the shared private-by-default
+        # gate (their posts if we're allowed to see them, otherwise nothing).
+        author = viewable_person_or_404(self.request.user, self.kwargs["pk"])
         return visible_posts(self.request.user, author=author)
 
 
 class UserListView(generics.ListAPIView):
-    """People, with your relationship to each. Two audiences share this list:
+    """People you're connected with, or have a request open with either way.
 
-    - no filter — every other active member (the raw list the message/group
-      pickers filter client-side for connections),
-    - ``?filter=connected`` — only people you're accepted-connected with (the
-      People hub's **Connections** tab),
-    - ``?filter=discover`` — everyone you're *not* yet connected with (its
-      **Discover** tab), so people already in Connections don't clutter the
-      "find new people" view. Pending/incoming requests still show, so you can
-      act on them there.
+    Not a member directory: to find someone new, see ``PeopleSearchView`` and
+    ``InviteDetailView``.
 
-    Same serializer and pagination throughout; the filter just narrows the rows,
-    so there's one endpoint to keep in step rather than three.
+    - ``?filter=connected`` — only your connections (the People hub's
+      **Connections** tab, and the message and group pickers),
+    - ``?filter=discover`` — only open requests. Nothing current asks for this,
+      but app version 1.0 does for its Discover tab, so it has to keep answering.
     """
 
     serializer_class = UserListSerializer
@@ -1942,32 +2010,27 @@ class UserListView(generics.ListAPIView):
         user = self.request.user
         qs = (
             User.objects.filter(is_active=True)
-            .exclude(pk=user.pk)
             .annotate(connection_status=connection_status_annotation(user))
+            .exclude(connection_status="none")
             .order_by("first_name", "last_name", "email")
         )
-        # The same choices name search respects: someone who doesn't want to be
-        # found by name, or who has blocked you, isn't listed. An existing
-        # connection or request keeps its row, since you already know each other.
-        qs = qs.exclude(
-            pk__in=Block.objects.filter(blocked=user).values("blocker")
-        ).exclude(findable_by_name=False, connection_status="none")
         filter_ = self.request.query_params.get("filter")
         if filter_ == "connected":
-            qs = qs.filter(pk__in=connected_user_ids(user))
+            qs = qs.filter(connection_status="connected")
         elif filter_ == "discover":
-            qs = qs.exclude(pk__in=connected_user_ids(user))
+            qs = qs.exclude(connection_status="connected")
         return qs
 
 
 class UserDetailView(generics.RetrieveAPIView):
-    """A single member's public details (for the profile header)."""
+    """One person's details, for the profile header. A 404 unless you have a
+    reason to know them: see ``viewable_people``."""
 
     serializer_class = UserListSerializer
 
     def get_queryset(self):
         user = self.request.user
-        return User.objects.filter(is_active=True).annotate(
+        return viewable_people(user).annotate(
             connection_status=connection_status_annotation(user),
             # Whether *you* have blocked this person, so the profile can offer
             # Unblock and hide the Message button. (A block severs any
@@ -2034,6 +2097,7 @@ class PeopleSearchView(APIView):
             .filter(full_name__iexact=" ".join(words))
             .order_by("pk")[:PEOPLE_SEARCH_MAX]
         )
+        remember_found(request.user, [person.pk for person in people])
         return Response(
             {
                 "results": UserListSerializer(
@@ -2045,7 +2109,8 @@ class PeopleSearchView(APIView):
 
 class InviteLinkView(APIView):
     """Your own invite code: GET returns it (creating it the first time), POST
-    replaces it, which stops every link and QR code you've already shared.
+    replaces it, which stops every link and QR code you've already shared,
+    including for anyone who opened one but hasn't asked to connect.
 
     Only the code is returned. The clients build the ``/i/<code>`` address.
     """
@@ -2062,6 +2127,7 @@ class InviteLinkView(APIView):
     def post(self, request):
         code = secrets.token_urlsafe(16)
         User.objects.filter(pk=request.user.pk).update(invite_code=code)
+        ProfileAccess.objects.filter(person=request.user).delete()
         return Response({"code": code})
 
 
@@ -2090,6 +2156,7 @@ class InviteDetailView(APIView):
             person = get_object_or_404(
                 findable_people(request.user), invite_code=code
             )
+            remember_found(request.user, [person.pk])
         return Response(
             UserListSerializer(person, context={"request": request}).data
         )
@@ -2171,12 +2238,10 @@ class ConnectView(APIView):
     mutual intent is clear, so POST accepts the existing request instead of
     creating a competing row (which the one-row-per-pair constraint would reject
     anyway). Both verbs are idempotent. You can't connect with yourself (400) or
-    a non-existent/inactive user (404). DELETE removes the row whatever its
-    status, so it cancels a pending request or ends an accepted connection.
+    someone whose profile you can't open (404, see ``viewable_people``). DELETE
+    removes the row whatever its status, so it cancels a pending request or ends
+    an accepted connection.
     """
-
-    def _target(self, pk):
-        return get_object_or_404(User, pk=pk, is_active=True)
 
     def _existing(self, user, target):
         return Connection.objects.filter(
@@ -2185,14 +2250,15 @@ class ConnectView(APIView):
         ).first()
 
     def post(self, request, pk):
-        target = self._target(pk)
+        target = viewable_person_or_404(request.user, pk)
         if target == request.user:
             return Response(
                 {"detail": "You can't connect with yourself."},
                 status=status.HTTP_400_BAD_REQUEST,
             )
-        # A block in either direction bars (re)connecting — the explicit cut is
-        # meant to stick until the blocker lifts it (Phase 5).
+        # A block bars (re)connecting — the explicit cut is meant to stick until
+        # the blocker lifts it (Phase 5). If *they* blocked *you*, the lookup
+        # above has already 404ed.
         if is_blocked_between(request.user, target):
             return Response(
                 {"detail": "You can't connect with this person."},
@@ -2266,13 +2332,19 @@ class ConnectView(APIView):
         )
 
     def delete(self, request, pk):
-        target = self._target(pk)
+        target = viewable_person_or_404(request.user, pk)
         now = timezone.now()
         with transaction.atomic():
+            had_connection = self._existing(request.user, target) is not None
             # Severing shared chats, deleting the row, dropping any follow that
             # rode on it, and re-promoting — in that order, for reasons that
             # live in ``end_connection``.
             end_connection(request.user, target, now)
+            # You're probably still on their profile, and may have mis-tapped.
+            # Only if there was something to undo, or repeating this would renew
+            # access for ever.
+            if had_connection:
+                remember_found(request.user, [target.pk])
         return Response(
             {"detail": "Removed.", "connection_status": "none"},
             status=status.HTTP_200_OK,
@@ -2306,7 +2378,7 @@ class FollowView(APIView):
     """
 
     def post(self, request, pk):
-        target = get_object_or_404(User, pk=pk, is_active=True)
+        target = viewable_person_or_404(request.user, pk)
         if target == request.user:
             return Response(
                 {"detail": "You can't follow yourself."},
@@ -2379,13 +2451,15 @@ class FollowView(APIView):
         )
 
     def delete(self, request, pk):
-        # No ``is_active`` filter, unlike POST and like ``BlockView.delete``:
-        # withdrawing your own subscription is cleanup, and it must not be
-        # blocked by the other account having been deactivated in the meantime.
-        target = get_object_or_404(User, pk=pk)
-        PostNotificationSubscription.objects.filter(
-            follower=request.user, followee=target
+        # Delete first and look the person up only if there was nothing to
+        # delete, like ``BlockView.delete``: withdrawing your own subscription is
+        # cleanup, and it must not be blocked by the other account having been
+        # deactivated in the meantime.
+        deleted, _ = PostNotificationSubscription.objects.filter(
+            follower=request.user, followee_id=pk
         ).delete()
+        if not deleted:
+            viewable_person_or_404(request.user, pk)
         return Response(
             {"detail": "Unfollowed.", "is_following": False},
             status=status.HTTP_200_OK,
@@ -2440,6 +2514,8 @@ class ConnectionRequestActionView(APIView):
             )
             return Response({"detail": "Approved."}, status=status.HTTP_200_OK)
         connection.delete()
+        # Turning someone down is when you're most likely to want to block them.
+        remember_found(request.user, [connection.requester_id])
         return Response({"detail": "Rejected."}, status=status.HTTP_200_OK)
 
 
@@ -4352,13 +4428,13 @@ class BlockView(APIView):
     Blocking is the strong, explicit cut: it hides your conversation from both
     of you, stops further messages, and bars (re)connecting — and it also removes
     any existing connection between you, so blocking someone disconnects them.
-    Idempotent both ways. You can't block yourself (400) or an unknown/inactive
-    user (404). DELETE lifts only *your* block; if they've also blocked you, that
-    stays.
+    Idempotent both ways. You can't block yourself (400) or someone whose profile
+    you can't open (404), since ``GET /blocks/`` names whoever you've blocked.
+    DELETE lifts only *your* block; if they've also blocked you, that stays.
     """
 
     def post(self, request, pk):
-        target = get_object_or_404(User, pk=pk, is_active=True)
+        target = viewable_person_or_404(request.user, pk)
         if target == request.user:
             return Response(
                 {"detail": "You can't block yourself."},
@@ -4375,14 +4451,25 @@ class BlockView(APIView):
             # on it (#382): unblocking must not silently switch those pushes
             # back on, which is what leaving them would do.
             end_connection(request.user, target, now)
+            # Having found you before doesn't survive you blocking them.
+            ProfileAccess.objects.filter(
+                viewer=target, person=request.user
+            ).delete()
         return Response(
             {"detail": "Blocked.", "is_blocked": True},
             status=status.HTTP_200_OK,
         )
 
     def delete(self, request, pk):
-        target = get_object_or_404(User, pk=pk)
-        Block.objects.filter(blocker=request.user, blocked=target).delete()
+        # Looked up only if there was nothing to lift, so you can unblock an
+        # account that has since been deactivated.
+        deleted, _ = Block.objects.filter(
+            blocker=request.user, blocked_id=pk
+        ).delete()
+        if deleted:
+            remember_found(request.user, [pk])
+        else:
+            viewable_person_or_404(request.user, pk)
         return Response(
             {"detail": "Unblocked.", "is_blocked": False},
             status=status.HTTP_200_OK,
@@ -4420,7 +4507,7 @@ class DisconnectImpactView(APIView):
     before the user confirms."""
 
     def get(self, request, pk):
-        other = get_object_or_404(User, pk=pk)
+        other = viewable_person_or_404(request.user, pk)
         chats = _shared_active_chats(request.user, other)
         data = [
             {"id": c.id, "title": _chat_label(c, request.user), "kind": c.kind}

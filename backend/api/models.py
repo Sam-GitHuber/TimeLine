@@ -1,5 +1,6 @@
 import hashlib
 import secrets
+from datetime import timedelta
 
 from django.conf import settings
 from django.db import models
@@ -849,6 +850,43 @@ class Block(models.Model):
 
     def __str__(self):
         return f"{self.blocker} ⊘ {self.blocked}"
+
+
+# How long finding someone keeps their profile open to you. Long enough to come
+# back to a search result or a scanned code later the same day.
+PROFILE_ACCESS_LIFETIME = timedelta(days=1)
+
+
+class ProfileAccess(models.Model):
+    """``viewer`` found ``person``, so may open their profile and ask to connect.
+
+    Written when someone opens an invite link or gets a name-search result, and
+    when they end a connection, turn down a request or unblock, so the profile
+    they're looking at doesn't vanish under them. Read only by
+    ``views.viewable_people``.
+
+    It's kept on the server so clients have nothing extra to send. It is also a
+    record of who looked for whom, so it's short-lived: expired rows are deleted
+    whenever a new one is written, and it isn't in the admin.
+    """
+
+    viewer = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="+"
+    )
+    person = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="+"
+    )
+    expires_at = models.DateTimeField(db_index=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["viewer", "person"], name="unique_profile_access"
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.viewer_id} → {self.person_id} until {self.expires_at}"
 
 
 class Participant(models.Model):
