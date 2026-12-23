@@ -110,6 +110,17 @@
 		file_server
 	}
 
+	# Tells iPhones that invite links (/i/<code>) belong to our app, so they open
+	# there and not in Safari. The app makes the matching claim in mobile/app.json
+	# (`associatedDomains`). iOS reads this when the app is installed or updated,
+	# and needs JSON with no redirect; get it wrong and links just open in Safari,
+	# with no error. The first part of the app ID is the Apple Team ID, which is
+	# public by design.
+	handle /.well-known/apple-app-site-association {
+		header Content-Type application/json
+		respond `{"applinks":{"details":[{"appIDs":["K3T72WRYDV.net.yourtimeline.app"],"components":[{"/":"/i/*"}]}]}}` 200
+	}
+
 	# Everything else is the compiled React single-page app. Unknown paths fall
 	# back to index.html so client-side routes (e.g. /u/5, /settings) survive a
 	# page refresh or a shared deep link.

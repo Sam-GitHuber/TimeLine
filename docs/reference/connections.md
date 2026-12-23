@@ -73,7 +73,7 @@ TimeLine is for people you already know, so you find someone by **name** or by
   session *ended*, since the next person to sign in may be someone else.
 - **For iOS to open the app** rather than the website, the app claims the domain
   (`ios.associatedDomains` in `app.json`) and the website has to name the app in
-  `/.well-known/apple-app-site-association`. iOS reads that file when the app is
+  `/.well-known/apple-app-site-association` (served by the Caddyfile). iOS reads that file when the app is
   installed or updated, so it must be live first.
 
 ### Endpoints & button states
