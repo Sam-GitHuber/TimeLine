@@ -42,7 +42,7 @@ vi.mock("./api.js", () => ({
     deleteComment: vi.fn(),
     updatePost: vi.fn(),
     deletePost: vi.fn(),
-    listUsers: vi.fn(),
+    listConnections: vi.fn(),
     inviteToGroup: vi.fn(),
     createEvent: vi.fn(),
     changePassword: vi.fn(),
@@ -303,7 +303,7 @@ describe("Group invite picker", () => {
   it("holds Close while an invite is out, then says the invite was refused", async () => {
     const user = userEvent.setup();
     const invite = hanging();
-    api.listUsers.mockResolvedValue({
+    api.listConnections.mockResolvedValue({
       results: [
         {
           id: 2,

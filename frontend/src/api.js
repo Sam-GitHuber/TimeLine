@@ -230,6 +230,13 @@ export const api = {
       body: { send_read_receipts: enabled },
     }),
 
+  // Whether members can find you by searching your full name.
+  setFindableByName: (enabled) =>
+    request("/api/auth/user/", {
+      method: "PATCH",
+      body: { findable_by_name: enabled },
+    }),
+
   login: (email, password) =>
     request("/api/auth/login/", { method: "POST", body: { email, password } }),
 
@@ -447,18 +454,20 @@ export const api = {
   // (docs/reference/reactions.md).
   getReactors: (target) => request(reactionPath(target, "reactions")),
 
-  // People to connect with — everyone else, each with your connection_status.
-  listUsers: () => request("/api/users/"),
-
   // Just the people you're already connected with — the People hub's
-  // "Connections" tab, a quick directory to reach a friend's profile. Same
-  // shape as listUsers (so pagination/rows are identical), narrowed server-side.
+  // "Connections" tab, and the message / group-invite pickers.
   listConnections: () => request("/api/users/?filter=connected"),
 
-  // People you're *not* yet connected with — the "Discover" tab. Excludes your
-  // existing connections (they live on the Connections tab), so Discover stays a
-  // "find new people" view. Pending/incoming requests still appear here.
-  listDiscover: () => request("/api/users/?filter=discover"),
+  // Find someone by their full name. Exact match, names only, never a list to
+  // browse (docs/reference/connections.md).
+  searchPeople: (name) =>
+    request(`/api/users/search/?q=${encodeURIComponent(name)}`),
+
+  // Your own invite code, and swapping it for a new one (which kills the old
+  // link and QR code). `getInvite` answers whose link somebody else's is.
+  getInviteLink: () => request("/api/invite-link/"),
+  resetInviteLink: () => request("/api/invite-link/", { method: "POST" }),
+  getInvite: (code) => request(`/api/invites/${encodeURIComponent(code)}/`),
 
   getUser: (id) => request(`/api/users/${id}/`),
 
@@ -698,6 +707,9 @@ export const api = {
 
   unblockUser: (userId) =>
     request(`/api/users/${userId}/block/`, { method: "DELETE" }),
+
+  // The people you've blocked (names only), for Settings.
+  listBlockedUsers: () => request("/api/blocks/"),
 
   // Create a multi-person chat. participantIds are your connections; a
   // non-connection is rejected. Optional title, and groupId to scope it to a

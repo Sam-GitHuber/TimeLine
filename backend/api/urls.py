@@ -75,6 +75,18 @@ urlpatterns = [
     ),
     # People
     path("users/", views.UserListView.as_view(), name="user-list"),
+    # Finding people: by full name, or by the invite link / QR code they share.
+    path(
+        "users/search/",
+        views.PeopleSearchView.as_view(),
+        name="people-search",
+    ),
+    path("invite-link/", views.InviteLinkView.as_view(), name="invite-link"),
+    path(
+        "invites/<str:code>/",
+        views.InviteDetailView.as_view(),
+        name="invite-detail",
+    ),
     path("users/<int:pk>/", views.UserDetailView.as_view(), name="user-detail"),
     path(
         "users/<int:pk>/posts/",
@@ -100,6 +112,7 @@ urlpatterns = [
         views.BlockView.as_view(),
         name="user-block",
     ),
+    path("blocks/", views.BlockedPeopleView.as_view(), name="blocked-people"),
     path(
         "users/<int:pk>/disconnect-impact/",
         views.DisconnectImpactView.as_view(),

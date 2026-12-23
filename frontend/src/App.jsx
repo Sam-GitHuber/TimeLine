@@ -11,6 +11,7 @@ import ProtectedRoute from "./components/ProtectedRoute.jsx";
 import { useMediaQuery } from "./hooks.js";
 import { MessagingProvider, useMessaging } from "./messaging.jsx";
 import { GroupsDrawerProvider, useGroupsDrawer } from "./groups-drawer.jsx";
+import { useAuth } from "./auth.jsx";
 import { useSessionReset } from "./useSessionReset.js";
 
 // Below this width the two 400px companion drawers can't sit side-by-side, so
@@ -26,6 +27,8 @@ import GroupFormPage from "./pages/GroupFormPage.jsx";
 import EventPage from "./pages/EventPage.jsx";
 import CalendarPage from "./pages/CalendarPage.jsx";
 import GroupInvitesPage from "./pages/GroupInvitesPage.jsx";
+import InvitePage from "./pages/InvitePage.jsx";
+import InviteLandingPage from "./pages/InviteLandingPage.jsx";
 import LoginPage from "./pages/LoginPage.jsx";
 import SignupPage from "./pages/SignupPage.jsx";
 import VerifyEmailPage from "./pages/VerifyEmailPage.jsx";
@@ -37,7 +40,7 @@ import SupportPage from "./pages/legal/SupportPage.jsx";
 // Route table:
 //   /login, /signup   → public auth pages
 //   /                 → the feed (home timeline)     ┐ require a logged-in user
-//   /people           → people hub: Discover + Requests │ (ProtectedRoute gate)
+//   /people           → people hub: Connections + Find people + Requests │ (ProtectedRoute gate)
 //   /requests         → legacy → /people?tab=requests    │
 //   /settings         → account & security settings    │
 //   /u/:id            → a person's profile (by user id) ┘
@@ -98,6 +101,7 @@ export default function App() {
   // the cache has to be emptied on (#194). Anything under `ProtectedRoute` has
   // already unmounted by then.
   useSessionReset();
+  const { user, loading } = useAuth();
 
   return (
     <Routes>
@@ -114,6 +118,12 @@ export default function App() {
       <Route path="/terms" element={<TermsPage />} />
       <Route path="/privacy" element={<PrivacyPage />} />
       <Route path="/support" element={<SupportPage />} />
+
+      {/* An invite link while logged out gets its own page rather than the bare
+          login form. Logged in, the same address falls through to InvitePage. */}
+      {!loading && !user && (
+        <Route path="/i/:code" element={<InviteLandingPage />} />
+      )}
 
       <Route element={<ProtectedRoute />}>
         <Route
@@ -141,6 +151,7 @@ export default function App() {
               your own profile page (issue #53). */}
           <Route path="settings" element={<SettingsPage />} />
           <Route path="u/:id" element={<ProfilePage />} />
+          <Route path="i/:code" element={<InvitePage />} />
           {/* Groups (Phase 6) — the list is a left companion drawer, not a
               page; legacy `/groups` opens it. The rest stay real pages. */}
           <Route path="groups" element={<GroupsRoute />} />

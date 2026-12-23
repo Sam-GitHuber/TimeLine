@@ -32,7 +32,7 @@ vi.mock("./api.js", () => ({
     getPage: vi.fn(),
     createPost: vi.fn(),
     getComments: vi.fn(),
-    listUsers: vi.fn(),
+    listConnections: vi.fn(),
     getUser: vi.fn(),
     getUserPosts: vi.fn(),
     connect: vi.fn(),
@@ -229,7 +229,7 @@ beforeEach(() => {
   api.getNotifications.mockResolvedValue(page([]));
   api.markNotificationsSeen.mockResolvedValue({ updated: 0 });
   api.getConversations.mockResolvedValue(page([]));
-  api.listUsers.mockResolvedValue(page([]));
+  api.listConnections.mockResolvedValue(page([]));
   api.getMessages.mockResolvedValue(page([]));
   api.getThread.mockResolvedValue(page([]));
   api.getConversation.mockResolvedValue(convoDetail());
@@ -406,18 +406,17 @@ describe("Messages drawer — new chat", () => {
     screen.queryByRole("textbox", { name: "Chat name" });
 
   beforeEach(() => {
-    api.listUsers.mockResolvedValue(
+    api.listConnections.mockResolvedValue(
       page([
         { id: 2, display_name: "Priya", connection_status: "connected" },
         { id: 3, display_name: "Sanjay", connection_status: "connected" },
-        { id: 4, display_name: "Stranger", connection_status: "none" },
       ])
     );
   });
 
   it("stops paging your connections when a page fails, instead of looping on it", async () => {
     const user = userEvent.setup();
-    api.listUsers.mockResolvedValue(
+    api.listConnections.mockResolvedValue(
       page(
         [{ id: 2, display_name: "Priya", connection_status: "connected" }],
         "http://localhost:8000/api/users/?page=2"
@@ -464,9 +463,7 @@ describe("Messages drawer — new chat", () => {
     });
     await user.click(composeButtons[0]);
 
-    // Only connections are offered.
     expect(await screen.findByText("Priya")).toBeInTheDocument();
-    expect(screen.queryByText("Stranger")).not.toBeInTheDocument();
 
     await user.click(screen.getByRole("checkbox", { name: "Priya" }));
     await user.click(screen.getByRole("button", { name: "Create" }));
@@ -593,7 +590,6 @@ describe("Messages drawer — new chat", () => {
 
     expect(await screen.findByText("Priya")).toBeInTheDocument();
     expect(screen.queryByText("Sanjay")).not.toBeInTheDocument();
-    expect(screen.queryByText("Stranger")).not.toBeInTheDocument();
   });
 });
 
@@ -1293,7 +1289,7 @@ describe("Messages drawer — group thread", () => {
     const user = userEvent.setup();
     api.getConversation.mockResolvedValue(groupConvoDetail());
     api.getMessages.mockResolvedValue(page([]));
-    api.listUsers.mockResolvedValue(
+    api.listConnections.mockResolvedValue(
       page([{ id: 4, display_name: "Nadia", connection_status: "connected" }])
     );
     api.addParticipants.mockResolvedValue({});
@@ -5089,7 +5085,7 @@ describe("Messages drawer — a write in flight holds it open (#257, #258)", () 
     const add = hanging();
     api.getConversation.mockResolvedValue(groupConvoDetail());
     api.getMessages.mockResolvedValue(page([]));
-    api.listUsers.mockResolvedValue(
+    api.listConnections.mockResolvedValue(
       page([{ id: 4, display_name: "Nadia", connection_status: "connected" }])
     );
     api.addParticipants.mockReturnValue(add.promise);

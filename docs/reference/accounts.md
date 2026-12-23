@@ -28,6 +28,8 @@ Code: `backend/accounts/` (custom user model, serializers, admin), auth wiring i
 - **Real name is required at sign-up** (first + last), so every account has a real
   display name from day one; the email-local-part fallback almost never applies in
   practice.
+- **`User.findable_by_name`** decides whether name search can find you; see
+  [connections.md](connections.md#finding-people).
 - **Profile URLs are numeric** (`/u/:id`). Name-based slugs were considered and
   deliberately deferred — they're real extra surface (unique field, generation,
   collision handling, reserved-word validation) not needed to ship the product.

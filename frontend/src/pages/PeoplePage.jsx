@@ -2,7 +2,7 @@ import { useRef } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Avatar from "../components/Avatar.jsx";
-import ConnectButton from "../components/ConnectButton.jsx";
+import FindPeople from "../components/FindPeople.jsx";
 import LoadMoreButton from "../components/LoadMoreButton.jsx";
 import { useInfiniteList } from "../hooks.js";
 import { api } from "../api.js";
@@ -13,12 +13,12 @@ import { serverMessage } from "../errors.js";
 //   • Connections — people you're already connected with (the default: this is
 //     the everyday job, a directory to reach a friend's profile in one tap —
 //     it must not get buried behind a pile of requests)
-//   • Discover    — every other member, each with a Connect toggle
+//   • Find people — search a full name, or share your own link / QR code
 //   • Requests    — people asking to connect, to approve or reject
-// The active segment lives in the URL (`?tab=discover` / `?tab=requests`) so
+// The active segment lives in the URL (`?tab=find` / `?tab=requests`) so
 // it's linkable and the back button works; no param means Connections. The old
 // `/requests` URL redirects to `?tab=requests`.
-const TABS = ["connections", "discover", "requests"];
+const TABS = ["connections", "find", "requests"];
 
 export default function PeoplePage() {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -92,12 +92,12 @@ export default function PeoplePage() {
             Connections
           </SegmentButton>
           <SegmentButton
-            tabKey="discover"
-            active={tab === "discover"}
-            onClick={() => selectTab("discover")}
-            buttonRef={(el) => (tabRefs.current.discover = el)}
+            tabKey="find"
+            active={tab === "find"}
+            onClick={() => selectTab("find")}
+            buttonRef={(el) => (tabRefs.current.find = el)}
           >
-            Discover
+            Find people
           </SegmentButton>
           <SegmentButton
             tabKey="requests"
@@ -131,10 +131,10 @@ export default function PeoplePage() {
       >
         {tab === "requests" ? (
           <RequestsList />
-        ) : tab === "discover" ? (
-          <DiscoverList />
+        ) : tab === "find" ? (
+          <FindPeople />
         ) : (
-          <ConnectionsList onFindPeople={() => selectTab("discover")} />
+          <ConnectionsList onFindPeople={() => selectTab("find")} />
         )}
       </div>
     </div>
@@ -163,7 +163,7 @@ function SegmentButton({ tabKey, active, onClick, buttonRef, children }) {
 
 // A shared row for the member lists: avatar + name, with the whole row (name)
 // linking through to the profile. `trailing` is whatever sits on the right —
-// a Connect toggle on Discover, a "view profile" chevron on Connections.
+// a "view profile" chevron on Connections.
 function PersonRow({ person, trailing }) {
   return (
     <div className="flex items-center gap-3 border-b border-line px-5 py-3.5">
@@ -243,49 +243,6 @@ function ConnectionsList({ onFindPeople }) {
             Find people
           </button>
         </div>
-      )}
-      <LoadMoreButton query={query} />
-    </>
-  );
-}
-
-// People you're not yet connected with, paginated so the 21st+ is still
-// reachable (and so connectable) via "Load more". Keyed under ["users"] so the
-// connect/approve invalidations that refresh the pickers refresh this too.
-function DiscoverList() {
-  const query = useInfiniteList(["users", "discover"], api.listDiscover);
-  const { items: users, isLoading, isError, error } = query;
-
-  if (isLoading)
-    return <p className="px-6 py-10 text-center text-ink-faint">Loading people…</p>;
-
-  // Same reordering as `ConnectionsList` above, and for the same reason — plus
-  // one of its own: "You're connected with everyone here already" is a confident
-  // statement of fact, and a failed page-two fetch is no evidence for it.
-  return (
-    <>
-      {users.map((person) => (
-        <PersonRow
-          key={person.id}
-          person={person}
-          trailing={
-            <ConnectButton
-              userId={person.id}
-              displayName={person.display_name}
-              connectionStatus={person.connection_status}
-            />
-          }
-        />
-      ))}
-      {isError && (
-        <p className="px-6 py-10 text-center text-red-600">
-          {serverMessage(error, "Couldn't load people.")}
-        </p>
-      )}
-      {!isError && users.length === 0 && (
-        <p className="px-6 py-10 text-center text-ink-faint">
-          You're connected with everyone here already.
-        </p>
       )}
       <LoadMoreButton query={query} />
     </>
