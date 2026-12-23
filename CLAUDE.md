@@ -55,8 +55,9 @@ call: friends are waiting on an Android build. Phases 12–13 (open source/fundi
    repo conventions, and codebase layout. Don't introduce a different
    stack/library without raising it with the user first.
 2. For a change to an existing feature, read its `docs/reference/` doc. For new
-   work, check `docs/phases/` for the current phase's "Definition of done" — work
-   should map to that phase's scope; don't pull later-phase features in early.
+   work, check `plans/` (local and gitignored, so it may not exist in your
+   checkout) and the GitHub issues. The files left in `docs/phases/` are still
+   the plans for the work they cover, but don't add new ones.
 3. The user is new to web/backend/frontend development and hosting. Explain
    *why*, not just *what*, and prefer well-trodden, boring solutions over
    clever ones. Flag security/privacy implications explicitly since this app
@@ -67,16 +68,21 @@ call: friends are waiting on an Android build. Phases 12–13 (open source/fundi
 
 - **When you finish or materially change a shipped feature, update its
   `docs/reference/` topic doc** (data model, endpoints, and the *why* of any
-  non-obvious decision) — that's the durable reference. Don't reintroduce
-  per-phase status logs; git history is the changelog.
-- **Future phases (10–13) each have a plan in `docs/phases/`.** They're all
-  sketches — flesh a sketch into a full plan (definition
-  of done, steps) and confirm it with the user *before* starting. When a phase
-  ships, distil its plan into a `docs/reference/` doc and delete the phase file.
+  non-obvious decision) — that's the durable reference. Only document what
+  someone needs to understand the repo, not everything that was done; git
+  history is the changelog.
+- **Plan in `plans/` and GitHub issues, not in phases.** Work with several parts
+  gets a folder of short plans in the gitignored `plans/`, one file per part;
+  confirm it with the user *before* starting. Smaller work is a GitHub issue.
+- **This repo and its issues are public.** Never describe an exploitable weakness
+  in an issue, PR, commit message or doc; keep it in `plans/`.
+- The remaining `docs/phases/` files are mostly sketches: flesh one out and
+  confirm it with the user before starting it. When that work ships, move what's
+  worth keeping into `docs/reference/` and delete the phase file.
 - When a feature spans topics, cross-link the reference docs rather than
   duplicating (e.g. visibility rules live in `connections.md`; messaging/groups
   link to it).
 - Keep this file small and stable — it loads into every session's context. It's
   a short pointer to the docs, not a copy of them. Stack details live in
-  `docs/SHARED.md`, feature details in `docs/reference/`, future plans in
-  `docs/phases/`; only the "Current status" section above changes often.
+  `docs/SHARED.md`, feature details in `docs/reference/`, plans in `plans/` or
+  GitHub issues; only the "Current status" section above changes often.
