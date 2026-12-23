@@ -861,8 +861,8 @@ class ProfileAccess(models.Model):
     """``viewer`` found ``person``, so may open their profile and ask to connect.
 
     Written when someone opens an invite link or gets a name-search result, and
-    when they end a connection, turn down a request or unblock, so the profile
-    they're looking at doesn't vanish under them. Read only by
+    when they disconnect from or block a connection, or turn down a request, so
+    the profile they're looking at doesn't vanish under them. Read only by
     ``views.viewable_people``.
 
     It's kept on the server so clients have nothing extra to send. It is also a

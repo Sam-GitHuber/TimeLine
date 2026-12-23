@@ -295,13 +295,52 @@ class ProfileAccessTests(FindingPeopleBase):
         self.client.force_authenticate(self.ada)
         self.assertEqual(self.status(self.me), 404)
 
-    def test_disconnecting_from_nobody_does_not_renew_access(self):
+    def test_nothing_you_do_alone_renews_access(self):
         self.client.get(invite_url("ada-code"))
         soon = timezone.now() + timedelta(minutes=1)
         ProfileAccess.objects.update(expires_at=soon)
-        resp = self.client.delete(f"/api/users/{self.ada.pk}/connect/")
-        self.assertEqual(resp.status_code, 200)
-        self.assertEqual(ProfileAccess.objects.get().expires_at, soon)
+        connect = f"/api/users/{self.ada.pk}/connect/"
+        for method, url in (
+            ("delete", connect),  # nothing to disconnect
+            ("post", connect),
+            ("delete", connect),  # withdraw the request
+            ("post", block_url(self.ada)),
+            ("delete", block_url(self.ada)),
+        ):
+            resp = getattr(self.client, method)(url)
+            self.assertIn(resp.status_code, (200, 201))
+            self.assertEqual(ProfileAccess.objects.get().expires_at, soon)
+
+    def test_withdrawing_a_request_after_a_reset_leaves_no_way_back(self):
+        self.client.get(invite_url("ada-code"))
+        self.connect()
+        self.client.force_authenticate(self.ada)
+        self.client.post(MY_LINK_URL)
+        self.client.force_authenticate(self.me)
+        self.client.delete(f"/api/users/{self.ada.pk}/connect/")
+        self.assertEqual(self.status(), 404)
+
+    def test_blocking_a_connection_by_mistake_can_be_undone(self):
+        make_connection(self.me, self.ada)
+        self.client.post(block_url(self.ada))
+        self.client.delete(block_url(self.ada))
+        self.assertEqual(self.connect().status_code, 201)
+
+    def test_their_block_does_not_stop_you_blocking_them(self):
+        GroupMembership.objects.create(
+            group=make_group(self.ada),
+            user=self.me,
+            status=GroupMembership.Status.ACTIVE,
+        )
+        Block.objects.create(blocker=self.ada, blocked=self.me)
+        self.assertEqual(self.client.post(block_url(self.ada)).status_code, 200)
+        # And yours stands when they lift theirs.
+        self.client.force_authenticate(self.ada)
+        self.client.delete(block_url(self.me))
+        self.assertTrue(
+            Block.objects.filter(blocker=self.me, blocked=self.ada).exists()
+        )
+        self.assertEqual(self.connect(self.me).status_code, 404)
 
     def test_you_can_block_someone_you_just_turned_down(self):
         request = make_connection(self.ada, self.me, Connection.Status.PENDING)
@@ -325,7 +364,6 @@ class ProfileAccessTests(FindingPeopleBase):
         GroupMembership.objects.all().delete()
         self.client.force_authenticate(self.ada)
         self.assertEqual(self.client.delete(block_url(self.me)).status_code, 200)
-        self.assertEqual(self.status(self.me), 200)
         # Having found them before the block doesn't come back with the unblock.
         self.client.force_authenticate(self.me)
         self.assertEqual(self.status(), 404)

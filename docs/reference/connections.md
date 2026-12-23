@@ -68,11 +68,14 @@ TimeLine is for people you already know, so you find someone by **name** or by
   need a connection or a request (either way), an active group or a chat in
   common, or to have found them by link or name. Anyone else is a 404 that reads
   the same as an id that doesn't exist, as is someone who has blocked you. You can
-  still open someone *you* blocked, to unblock them.
+  still open someone *you* blocked, to unblock them, and their block on you
+  doesn't stop you blocking them back.
 - **Having found someone lasts a day** (`ProfileAccess`). The server records it
   when it answers a search or an invite link, so clients just open the profile as
-  usual. The same row is written when you disconnect, turn down a request or
-  unblock, so you can undo it or go on to block them. Resetting your link and
+  usual. The same row is written when you disconnect from or block a connection,
+  or turn down a request, so you can undo it or go on to block them. Nothing you
+  can do alone renews it: withdrawing your own request or unblocking doesn't.
+  Resetting your link and
   blocking someone both delete it. It says who looked for whom, so expired rows
   are deleted and it isn't in the admin.
 - **`GET /api/users/` isn't a directory.** It lists your connections and open

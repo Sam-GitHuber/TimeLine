@@ -335,13 +335,14 @@ def can_message(user, other):
     return other.id in connected_user_ids(user)
 
 
-def viewable_people(user):
+def viewable_people(user, include_blockers=False):
     """Everyone whose profile ``user`` may open — **the** rule, in one place.
 
     You need a reason to know the person: a connection or a request either way,
     an active group or a chat you share, or having found them
     (``ProfileAccess``). Someone who has blocked you is never here; someone *you*
-    blocked is, so you can unblock them.
+    blocked is, so you can unblock them. ``include_blockers`` is for blocking
+    someone back, which their block on you mustn't prevent.
 
     This decides who you can reach, not what you see: until you're connected,
     ``UserListSerializer`` still gives the name only.
@@ -349,37 +350,37 @@ def viewable_people(user):
     my_groups = GroupMembership.objects.filter(user=user, status=ACTIVE)
     my_chats = Participant.objects.filter(user=user, left_at__isnull=True)
     found = ProfileAccess.objects.filter(viewer=user, expires_at__gt=timezone.now())
-    return (
-        User.objects.filter(is_active=True)
-        .exclude(pk__in=Block.objects.filter(blocked=user).values("blocker"))
-        .filter(
-            Q(pk=user.pk)
-            | Q(pk__in=Connection.objects.filter(requester=user).values("requestee"))
-            | Q(pk__in=Connection.objects.filter(requestee=user).values("requester"))
-            | Q(
-                pk__in=GroupMembership.objects.filter(
-                    group__in=my_groups.values("group"), status=ACTIVE
-                ).values("user")
-            )
-            | Q(
-                pk__in=Participant.objects.filter(
-                    conversation__in=my_chats.values("conversation"),
-                    left_at__isnull=True,
-                ).values("user")
-            )
-            # A 1:1 is defined by its pair, and may predate Participant rows.
-            | Q(pk__in=Conversation.objects.filter(user_a=user).values("user_b"))
-            | Q(pk__in=Conversation.objects.filter(user_b=user).values("user_a"))
-            | Q(pk__in=Block.objects.filter(blocker=user).values("blocked"))
-            | Q(pk__in=found.values("person"))
+    people = User.objects.filter(
+        Q(pk=user.pk)
+        | Q(pk__in=Connection.objects.filter(requester=user).values("requestee"))
+        | Q(pk__in=Connection.objects.filter(requestee=user).values("requester"))
+        | Q(
+            pk__in=GroupMembership.objects.filter(
+                group__in=my_groups.values("group"), status=ACTIVE
+            ).values("user")
         )
+        | Q(
+            pk__in=Participant.objects.filter(
+                conversation__in=my_chats.values("conversation"),
+                left_at__isnull=True,
+            ).values("user")
+        )
+        # A 1:1 is defined by its pair, and may predate Participant rows.
+        | Q(pk__in=Conversation.objects.filter(user_a=user).values("user_b"))
+        | Q(pk__in=Conversation.objects.filter(user_b=user).values("user_a"))
+        | Q(pk__in=Block.objects.filter(blocker=user).values("blocked"))
+        | Q(pk__in=found.values("person")),
+        is_active=True,
     )
+    if include_blockers:
+        return people
+    return people.exclude(pk__in=Block.objects.filter(blocked=user).values("blocker"))
 
 
-def viewable_person_or_404(user, pk):
+def viewable_person_or_404(user, pk, include_blockers=False):
     """The person at ``/users/<pk>/…``, or a 404 that reads the same whether they
     don't exist or ``user`` just can't open their profile."""
-    person = viewable_people(user).filter(pk=pk).first()
+    person = viewable_people(user, include_blockers).filter(pk=pk).first()
     if person is None:
         raise NotFound("This person isn't available.")
     return person
@@ -403,6 +404,21 @@ def remember_found(user, person_ids):
         unique_fields=["viewer", "person"],
         update_fields=["expires_at"],
     )
+
+
+def remember_ended(user, other):
+    """Before ending what's between them, let ``user`` still open ``other``'s
+    profile for a while, to undo it or to go on and block them.
+
+    Only for a connection, or a request ``other`` sent. Both needed ``other`` to
+    act. Your own request doesn't count, or sending and withdrawing one would
+    renew your access for ever.
+    """
+    if Connection.objects.filter(
+        Q(requester=other, requestee=user)
+        | Q(requester=user, requestee=other, status=ACCEPTED)
+    ).exists():
+        remember_found(user, [other.pk])
 
 
 # Group-chat membership states (Phase 6a). Mirrors the ACCEPTED/PENDING and
@@ -2335,16 +2351,11 @@ class ConnectView(APIView):
         target = viewable_person_or_404(request.user, pk)
         now = timezone.now()
         with transaction.atomic():
-            had_connection = self._existing(request.user, target) is not None
+            remember_ended(request.user, target)
             # Severing shared chats, deleting the row, dropping any follow that
             # rode on it, and re-promoting — in that order, for reasons that
             # live in ``end_connection``.
             end_connection(request.user, target, now)
-            # You're probably still on their profile, and may have mis-tapped.
-            # Only if there was something to undo, or repeating this would renew
-            # access for ever.
-            if had_connection:
-                remember_found(request.user, [target.pk])
         return Response(
             {"detail": "Removed.", "connection_status": "none"},
             status=status.HTTP_200_OK,
@@ -2513,9 +2524,9 @@ class ConnectionRequestActionView(APIView):
                 connection=connection,
             )
             return Response({"detail": "Approved."}, status=status.HTTP_200_OK)
-        connection.delete()
         # Turning someone down is when you're most likely to want to block them.
-        remember_found(request.user, [connection.requester_id])
+        remember_ended(request.user, connection.requester)
+        connection.delete()
         return Response({"detail": "Rejected."}, status=status.HTTP_200_OK)
 
 
@@ -4434,7 +4445,7 @@ class BlockView(APIView):
     """
 
     def post(self, request, pk):
-        target = viewable_person_or_404(request.user, pk)
+        target = viewable_person_or_404(request.user, pk, include_blockers=True)
         if target == request.user:
             return Response(
                 {"detail": "You can't block yourself."},
@@ -4445,6 +4456,7 @@ class BlockView(APIView):
             Block.objects.get_or_create(
                 blocker=request.user, blocked=target
             )
+            remember_ended(request.user, target)
             # Blocking severs any connection — you shouldn't stay "connected"
             # to someone you've blocked — so it ends it exactly the way
             # disconnecting does, including dropping the follow rows that rode
@@ -4466,9 +4478,7 @@ class BlockView(APIView):
         deleted, _ = Block.objects.filter(
             blocker=request.user, blocked_id=pk
         ).delete()
-        if deleted:
-            remember_found(request.user, [pk])
-        else:
+        if not deleted:
             viewable_person_or_404(request.user, pk)
         return Response(
             {"detail": "Unblocked.", "is_blocked": False},
