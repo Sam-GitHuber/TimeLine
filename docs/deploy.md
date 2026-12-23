@@ -498,16 +498,28 @@ as they are.
 
 Members can flag content and delete their own accounts (Phase 7 legal gate).
 
-- **Content reports.** A member's “Report” creates a report row. There is **no web
-  admin in production** (see above), so review them over SSH. List the open ones:
+- **Reports.** We're emailed when one arrives, with its number and nothing private.
+  Read it on the server:
 
   ```bash
-  docker compose -f docker-compose.prod.yml exec -T backend python manage.py shell -c \
-    "from api.models import Report; [print(r.id, r.kind, r.number, 'by account', r.reported_user_number, '|', r.reason, '|', r.reported_text) for r in Report.objects.filter(status='open')]"
+  docker compose -f docker-compose.prod.yml exec -T backend python manage.py list_reports
   ```
 
-  Hide it if it breaks the Terms (below), suspend the person, or do nothing. Then
-  set the report's **status** to `resolved`, or `dismissed` if you did nothing.
+  ```bash
+  docker compose -f docker-compose.prod.yml exec -T backend python manage.py show_report 12
+  ```
+
+  `show_report` lists what you can do about it: hide it, suspend the person (both
+  below), or nothing. Then close it, which tells whoever reported it:
+
+  ```bash
+  docker compose -f docker-compose.prod.yml exec -T backend python manage.py \
+    resolve_report 12 --acted --note "Hid the post" --by Sam
+  ```
+
+  Use `--no-action` instead of `--acted` if it doesn't break the Terms. The note is
+  for our records. You can close several at once by giving their numbers. More in
+  [reference/moderation.md](reference/moderation.md#reporting).
 
 - **For a message, the copy in the report is all you get.** You can't open the
   conversation, on purpose. See

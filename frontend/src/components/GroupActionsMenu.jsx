@@ -19,6 +19,7 @@ export default function GroupActionsMenu({
   onInvite,
   onMembers,
   onStartChat,
+  onReport,
   onLeave,
   onDelete,
 }) {
@@ -92,6 +93,9 @@ export default function GroupActionsMenu({
             Start a chat
           </button>
           <div className="my-1 border-t border-line" />
+          <button type="button" role="menuitem" onClick={() => run(onReport)} className={itemClass}>
+            Report group
+          </button>
           <button type="button" role="menuitem" onClick={() => run(onLeave)} className={dangerClass}>
             Leave group
           </button>

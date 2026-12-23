@@ -1,43 +1,48 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { useQuery } from "@tanstack/react-query";
 import { api } from "../api.js";
+import { useAuth } from "../auth.jsx";
 import { serverMessage } from "../errors.js";
-import { useScrollLock } from "./modalLayer.js";
+import BlockButton from "./BlockButton.jsx";
+import { useEscapeLayer, useScrollLock } from "./modalLayer.js";
 
-// The report dialog, opened from a ⋯ overflow menu's "Report" item — a post's
-// (issue #62), a comment's (#128) or a message bubble's.
-//
-// There was once an inline `ReportButton` trigger here too, kept for comments
-// while posts moved into a menu. Comments joined them in #128, at which point
-// nothing rendered it, so it went and this file took the name of what's left.
-//
-// Pass exactly one of `postId` / `commentId` / `messageId`. Messages were added
-// in Phase 9b M9b, alongside the ⋯ menu on a message bubble — before that this
-// took two ids and derived its wording as "post or else comment", so wiring a
-// message into it would have opened a dialog headed "Report this comment" and
-// POSTed a report with no target at all.
-export function ReportModal({ postId, commentId, messageId, onClose }) {
+// Values are the server's (`Report.Category`).
+const CATEGORIES = [
+  ["child", "A child is at risk"],
+  ["danger", "A threat, or someone in danger"],
+  ["abuse", "Bullying, harassment or hate"],
+  ["sexual", "Sexual or violent content"],
+  ["fake", "Spam, a scam or a fake account"],
+  ["other", "Something else"],
+];
+const URGENT = ["child", "danger"];
+
+const TARGETS = {
+  postId: "post",
+  commentId: "comment",
+  messageId: "message",
+  personId: "person",
+  eventId: "event",
+  eventPhotoId: "photo",
+  groupId: "group",
+};
+
+// The report dialog. Pass exactly one of the ids in `TARGETS`. `ownerId` is the
+// person it belongs to, who we offer to block afterwards.
+export function ReportModal({ ownerId = null, onClose, ...target }) {
+  const { user } = useAuth();
   const dialogRef = useRef(null);
+  const [category, setCategory] = useState("");
   const [reason, setReason] = useState("");
   const [error, setError] = useState(null);
   const [submitting, setSubmitting] = useState(false);
   const [done, setDone] = useState(false);
 
-  // Escape closes — but not while the report is in flight (issue #254). The
-  // rejection is rendered *inside* this dialog, so dismissing it mid-request
-  // unmounts the only thing that could have told you the report didn't send,
-  // and the silence is indistinguishable from never having pressed the button.
-  // Same gate `ConfirmDeleteDialog` puts on a half-done delete.
-  useEffect(() => {
-    function onKey(event) {
-      if (event.key === "Escape" && !submitting) onClose();
-    }
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, [onClose, submitting]);
-
-  // Counted + shared, like every other layer that covers the page — see
-  // `modalLayer.js` for what a per-modal copy of this gets wrong.
+  // Escape closes, but not while the report is in flight (issue #254): the
+  // rejection is rendered in this dialog, so closing it would hide that the
+  // report didn't send.
+  useEscapeLayer(onClose, !submitting);
   useScrollLock();
   useEffect(() => {
     dialogRef.current?.focus();
@@ -45,28 +50,19 @@ export function ReportModal({ postId, commentId, messageId, onClose }) {
 
   async function handleSubmit(event) {
     event.preventDefault();
-    if (submitting) return;
+    if (submitting || !category) return;
     setError(null);
     setSubmitting(true);
     try {
-      await api.reportContent({
-        postId,
-        commentId,
-        messageId,
-        reason: reason.trim(),
-      });
-      // Clear `submitting` alongside `done`: the dismissal gates below read it,
-      // and the success screen must stay dismissable by Escape and the backdrop.
-      setSubmitting(false);
+      await api.reportContent({ ...target, category, reason: reason.trim() });
       setDone(true);
     } catch (err) {
       setError(serverMessage(err, "Couldn’t send the report."));
-      setSubmitting(false);
     }
+    setSubmitting(false);
   }
 
-  const target =
-    postId != null ? "post" : commentId != null ? "comment" : "message";
+  const name = TARGETS[Object.keys(TARGETS).find((id) => target[id] != null)];
   const stop = (event) => event.stopPropagation();
 
   return createPortal(
@@ -78,10 +74,10 @@ export function ReportModal({ postId, commentId, messageId, onClose }) {
         ref={dialogRef}
         role="dialog"
         aria-modal="true"
-        aria-label={`Report ${target}`}
+        aria-label={`Report ${name}`}
         tabIndex={-1}
         onClick={stop}
-        className="w-full max-w-sm rounded-2xl border border-line bg-raised p-5 shadow-xl outline-none"
+        className="max-h-[90vh] w-full max-w-sm overflow-y-auto rounded-2xl border border-line bg-raised p-5 shadow-xl outline-none"
       >
         {done ? (
           <>
@@ -89,10 +85,14 @@ export function ReportModal({ postId, commentId, messageId, onClose }) {
               Thanks for letting us know
             </h2>
             <p className="mt-2 text-sm text-ink-soft">
-              {target === "message"
-                ? "We’ll review this message and act on it if it breaks the rules."
-                : `We’ll review this ${target} and take it down if it breaks the rules.`}
+              {URGENT.includes(category)
+                ? "We aim to look at this today."
+                : "We aim to look at this within two days."}{" "}
+              We’ll tell you what we decide in your notifications.
             </p>
+            {ownerId != null && ownerId !== user?.pk && (
+              <BlockToo personId={ownerId} />
+            )}
             <div className="mt-4 flex justify-end">
               <button
                 type="button"
@@ -106,24 +106,45 @@ export function ReportModal({ postId, commentId, messageId, onClose }) {
         ) : (
           <form onSubmit={handleSubmit}>
             <h2 className="font-display text-lg font-semibold text-ink">
-              Report this {target}
+              Report this {name}
             </h2>
             <p className="mt-2 text-sm text-ink-soft">
-              Tell us what’s wrong (optional) — for example it infringes your
-              copyright, or shouldn’t be here. It goes to the site owner to
-              review.
+              This goes to the site owner. We won’t tell them it was you.
             </p>
-            {/* 🔒 Say plainly what reporting a private message hands over. Since
-                Phase 9b M0 the site owner can't read a conversation any other
-                way, so this is the one moment message text leaves the chat —
-                and the disclosure is what makes that moderation design honest
-                rather than a quiet exception to it. Not decoration: a Report
-                that omits it looks finished while regressing M0's intent. */}
-            {target === "message" && (
+            {/* 🔒 A report is the only way a private message reaches us, so say
+                that it does. */}
+            {name === "message" && (
               <p className="mt-2 text-sm text-ink-soft">
                 A copy of this message is sent with your report. It’s the only
                 way the site owner can see it — they can’t read your
                 conversations otherwise.
+              </p>
+            )}
+            <fieldset className="mt-3">
+              <legend className="text-sm font-medium text-ink">
+                What’s wrong?
+              </legend>
+              {CATEGORIES.map(([value, label]) => (
+                <label
+                  key={value}
+                  className="mt-2 flex items-center gap-2 text-sm text-ink"
+                >
+                  <input
+                    type="radio"
+                    name="category"
+                    value={value}
+                    checked={category === value}
+                    onChange={() => setCategory(value)}
+                    className="accent-accent"
+                  />
+                  {label}
+                </label>
+              ))}
+            </fieldset>
+            {URGENT.includes(category) && (
+              <p role="status" className="mt-3 text-sm font-medium text-ink">
+                If someone is in danger right now, call 999 or your local
+                emergency number first.
               </p>
             )}
             <textarea
@@ -131,8 +152,8 @@ export function ReportModal({ postId, commentId, messageId, onClose }) {
               onChange={(e) => setReason(e.target.value)}
               rows={3}
               maxLength={1000}
-              autoFocus
-              placeholder="What’s the problem?"
+              aria-label="More details"
+              placeholder="Anything else we should know? (optional)"
               className="mt-3 w-full resize-none rounded-xl border border-line-strong bg-surface px-3 py-2 text-sm text-ink transition placeholder:text-ink-faint focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent-tint"
             />
             {error && (
@@ -151,7 +172,7 @@ export function ReportModal({ postId, commentId, messageId, onClose }) {
               </button>
               <button
                 type="submit"
-                disabled={submitting}
+                disabled={submitting || !category}
                 className="btn btn-primary btn-sm"
               >
                 {submitting ? "Sending…" : "Send report"}
@@ -162,5 +183,29 @@ export function ReportModal({ postId, commentId, messageId, onClose }) {
       </div>
     </div>,
     document.body
+  );
+}
+
+// Asks the server who they are and whether they're blocked already, and shows
+// nothing if it can't say.
+function BlockToo({ personId }) {
+  const { data: person } = useQuery({
+    queryKey: ["user", personId],
+    queryFn: () => api.getUser(personId),
+  });
+  if (!person) return null;
+  return (
+    <div className="mt-4 flex items-center justify-between gap-3 rounded-xl border border-line bg-surface px-3 py-2">
+      <p className="text-sm text-ink-soft">
+        {person.is_blocked
+          ? `You’ve blocked ${person.display_name}.`
+          : `You can block ${person.display_name} too. They won’t be told.`}
+      </p>
+      <BlockButton
+        userId={person.id}
+        displayName={person.display_name}
+        isBlocked={person.is_blocked}
+      />
+    </div>
   );
 }

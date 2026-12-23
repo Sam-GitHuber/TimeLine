@@ -153,6 +153,7 @@ cross-cutting rules, so no call site can forget one.
 | `event_handover` | `events_on_departure` (organiser left the group) | the co-organiser who inherits the event | **always-on** |
 | `event_reminder` | `EventRemindView` (POST — an organiser pressed **Remind**) | the audience who haven't RSVP'd, or haven't voted in one open poll (declined RSVPs excepted) — in the **organiser's** name | yes |
 | `new_post` | `PostCreateView` (POST) | the author's **followers**, ∩ their connections, ∩ the group's active members for a group post | yes |
+| `report_answered` | `resolve_report` (a command) | whoever made the report. No actor or target, and [never pushed](moderation.md#closing-a-report) | no |
 
 The five **event** kinds (Phase 8b) added a fifth concrete target FK
 (`Notification.event`) and widened the "at most one target" `CheckConstraint`

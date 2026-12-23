@@ -36,16 +36,54 @@ What's left behind is what a delete would leave, so every version of the app cop
   don't come back.
 - **Kept photos** live under `kept/`, which `media_auth` refuses to everyone.
 
-## Reports outlive what they're about
+## Reporting
 
-A `Report` copies the kind, number, author's account number and text when it's made,
-always from the row and never from the request. The links to the live row and to the
+`POST /api/reports/` takes exactly one of `post`, `comment`, `message`, `person`,
+`event`, `event_photo` or `group`, with a `category` and an optional `reason`. The
+website offers all of them. The app offers the first three and sends no category
+yet. `api/reports.py` does what happens afterwards.
+
+- **You can only report what you can see**, by the same rules as everywhere else.
+  You can report someone who has blocked you, and a group you've only been invited
+  to.
+- **Two categories are urgent**: `child` and `danger`. The website shows the
+  emergency number for those.
+- **Reporting the same thing again** adds the new words to the open report, and
+  makes it urgent if that's what they now say. Once it's closed, it makes a new one.
+- **Reporting a person covers their name, bio and profile photo.** A group has no
+  `reported_user_number`, as it's nobody's in particular. `group_admins` has the
+  accounts that ran it at the time.
+- **Limited per day** like other things ([accounts.md](accounts.md#usage-limits)).
+  The refusal gives the support address.
+
+### Telling us
+
+`send_pushes --loop` calls `email_new` every minute, because it's the one process
+that's always running. An urgent report is emailed straight away, then at most
+hourly; others at most every 6 hours. Whatever arrives in between goes in the next
+email. One that fails to send is tried again.
+
+The email has the report's number, kind and category. It never has what was
+reported, who by or what they wrote, as email isn't private. It goes to active
+superusers, or to `SUPPORT_EMAIL` if there are none.
+
+### Closing a report
+
+`resolve_report` records who closed it and why, and tells the reporter whether we
+acted. They aren't told what we did or sent the note. It's a `report_answered`
+notification, which **is never pushed to a phone**: someone else might see the lock
+screen. The person reported isn't told about the report.
+
+### Reports outlive what they're about
+
+A `Report` copies the kind, number, account number and text when it's made, always
+from the row and never from the request. The links to the live row and to the
 reporter become empty when either is deleted.
 
 If the content is deleted while a report is open, a copy is kept with its photos.
 A `pre_delete` receiver does this, so it covers deletes that cascade, such as a
-whole account. Blanking a comment or message isn't a delete, so those two views call
-`keep_if_reported` themselves.
+whole account. Two things aren't deletes, so they call `keep_if_reported`
+themselves: blanking a comment or message, and changing a person's or group's photo.
 
 ## How long copies are kept
 

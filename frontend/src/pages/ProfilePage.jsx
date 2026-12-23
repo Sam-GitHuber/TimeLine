@@ -6,6 +6,7 @@ import ConnectButton from "../components/ConnectButton.jsx";
 import FollowButton from "../components/FollowButton.jsx";
 import MessageButton from "../components/MessageButton.jsx";
 import BlockButton from "../components/BlockButton.jsx";
+import { ReportModal } from "../components/ReportModal.jsx";
 import ProfileEditForm from "../components/ProfileEditForm.jsx";
 import Timeline from "../components/Timeline.jsx";
 import LoadMoreButton from "../components/LoadMoreButton.jsx";
@@ -24,6 +25,7 @@ export default function ProfilePage() {
   // Profile editing happens in place, right here on your own profile (issue
   // #53) — an "Edit profile" button flips the header into the inline editor.
   const [editing, setEditing] = useState(false);
+  const [reporting, setReporting] = useState(false);
   // The /u/:id route doesn't remount when you move between profiles, so reset
   // the editor when the subject changes — otherwise editing your own profile
   // then returning to it would silently reopen the form. This is React's
@@ -33,6 +35,7 @@ export default function ProfilePage() {
   if (editingFor !== userId) {
     setEditingFor(userId);
     setEditing(false);
+    setReporting(false);
   }
 
   const userQuery = useQuery({
@@ -174,16 +177,32 @@ export default function ProfilePage() {
                 {user.bio}
               </p>
             )}
-            {/* Block is a quieter, secondary action — not for your own page,
-                and shown as "Unblock" handling is up in the actions row. */}
-            {!isSelf && !user.is_blocked && (
-              <p className="mt-3">
-                <BlockButton
-                  userId={user.id}
-                  displayName={user.display_name}
-                  isBlocked={false}
-                />
-              </p>
+            {/* Block and Report are quieter, secondary actions — not for your
+                own page. "Unblock" is up in the actions row. */}
+            {!isSelf && (
+              <div className="mt-3 flex items-start gap-4">
+                {!user.is_blocked && (
+                  <BlockButton
+                    userId={user.id}
+                    displayName={user.display_name}
+                    isBlocked={false}
+                  />
+                )}
+                <button
+                  type="button"
+                  onClick={() => setReporting(true)}
+                  className="text-sm font-medium text-ink-faint transition hover:text-red-600"
+                >
+                  Report
+                </button>
+              </div>
+            )}
+            {reporting && (
+              <ReportModal
+                personId={user.id}
+                ownerId={user.id}
+                onClose={() => setReporting(false)}
+              />
             )}
             {user.is_blocked && (
               <p className="mt-2 text-sm text-ink-faint">

@@ -23,6 +23,7 @@ from .models import (
     Comment,
     Event,
     EventPhoto,
+    Group,
     KeptContent,
     KeptFile,
     Message,
@@ -44,9 +45,10 @@ MODELS = {
     Kind.EVENT_PHOTO: EventPhoto,
     Kind.PROFILE_PHOTO: User,
     Kind.BIO: User,
+    Kind.GROUP_PHOTO: Group,
 }
 AUTHOR = {Kind.COMMENT: "author", Kind.POST: "author", Kind.MESSAGE: "sender",
-          Kind.EVENT_PHOTO: "uploader"}
+          Kind.EVENT_PHOTO: "uploader", Kind.GROUP_PHOTO: "creator"}
 
 
 class CannotHide(Exception):
@@ -68,7 +70,7 @@ def find(kind, number, *, lock=False):
     return row
 
 
-def _photos(kind, row):
+def photos_of(kind, row):
     """``[(details, image, thumbnail)]`` for whatever photos ``row`` has."""
 
     def sizes(photo):
@@ -88,7 +90,7 @@ def _photos(kind, row):
             "created_at": row.created_at.isoformat(),
         }
         return [(details, row.image, row.thumbnail)]
-    if kind == Kind.PROFILE_PHOTO and row.avatar:
+    if kind in (Kind.PROFILE_PHOTO, Kind.GROUP_PHOTO) and row.avatar:
         return [({"size": row.avatar_size}, row.avatar, row.avatar_thumb)]
     return []
 
@@ -109,13 +111,13 @@ def keep_copy(kind, row, *, reason, keep=False, hidden_at=None, leaving=False):
         kind=kind,
         number=row.pk,
         user=None if leaving else author,
-        user_number=author.pk,
+        user_number=author.pk if author else None,
         text=_text(kind, row),
         reason=reason,
         keep=keep,
         hidden_at=hidden_at,
     )
-    for details, image, thumbnail in _photos(kind, row):
+    for details, image, thumbnail in photos_of(kind, row):
         photo = KeptFile(content=kept, details=details)
         for name, source in (("image", image), ("thumbnail", thumbnail)):
             try:
@@ -133,7 +135,7 @@ def hide(kind, number, *, reason, done_by, keep=False):
     row = find(kind, number, lock=True)
     if getattr(row, "is_deleted", False) or getattr(row, "hidden_at", None):
         raise CannotHide("That's already hidden or deleted.")
-    if not (_text(kind, row) or _photos(kind, row)):
+    if not (_text(kind, row) or photos_of(kind, row)):
         raise CannotHide("There's nothing there to hide.")
     now = timezone.now()
     kept = keep_copy(kind, row, reason=reason, keep=keep, hidden_at=now)
@@ -266,15 +268,27 @@ def set_keep(kind, number, keep, *, reason, done_by):
 
 
 def _open_reports(kind, number):
+    # A profile photo or bio is reported by reporting the person.
+    if kind in (Kind.PROFILE_PHOTO, Kind.BIO):
+        kind = Report.Kind.PERSON
+    elif kind == Kind.GROUP_PHOTO:
+        kind = Report.Kind.GROUP
     return Report.objects.filter(
         kind=kind, number=number, status=Report.Status.OPEN
     )
 
 
 def keep_if_reported(row, *, leaving=False):
-    """Call before a row's content goes, so an open report still has its subject."""
+    """Call before a row's content goes, so an open report still has its subject.
+
+    For a person or a group that's the photo. The report has the rest.
+    """
     kind = next(k for k, model in MODELS.items() if model is type(row))
-    if (_text(kind, row) or _photos(kind, row)) and _open_reports(
+    if kind == Kind.EVENT_PHOTO and KeptContent.objects.filter(
+        kind=kind, number=row.pk
+    ).exists():
+        return  # Hiding one deletes the row, and has just made a copy.
+    if (_text(kind, row) or photos_of(kind, row)) and _open_reports(
         kind, row.pk
     ).exists():
         keep_copy(
@@ -290,7 +304,7 @@ def _before_delete(sender, instance, origin=None, **kwargs):
 
 def register():
     """Connected in ``ApiConfig.ready``, so deletes that cascade are covered."""
-    for model in (Post, Comment, Message):
+    for model in (Post, Comment, Message, EventPhoto, User, Group):
         pre_delete.connect(
             _before_delete, sender=model, dispatch_uid=f"keep-reported:{model.__name__}"
         )

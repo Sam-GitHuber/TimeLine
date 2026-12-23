@@ -20,6 +20,7 @@ from .models import (
     PostImage,
     Report,
 )
+from .reports import outcome_text
 
 User = get_user_model()
 
@@ -1165,20 +1166,21 @@ class GroupInviteSerializer(serializers.ModelSerializer):
 
 
 class ReportCreateSerializer(serializers.ModelSerializer):
-    """Flag a post, comment or message for the maintainer (Phase 7 takedown
-    path; ``message`` added in Phase 9b M0).
+    """A report: exactly one thing it's about, a category and a few words.
 
-    The body carries **exactly one** target — ``post``, ``comment`` or
-    ``message`` (by id) — plus an optional free-text ``reason``. ``reporter`` and
-    ``status`` are set by the view/model, never the body. The model's check
-    constraint is the ultimate guardrail; validating here too gives a clean 400
-    instead of a 500.
-
-    The copy of the text that we read is **not a field here** in either direction:
-    ``Report.save`` takes it from the row, so a reporter can neither forge it nor
-    read it back.
+    ``person``, ``event``, ``event_photo`` and ``group`` are plain numbers, which
+    the view looks up, so one that doesn't exist and one you can't see get the same
+    answer. What we copy from the row isn't a field here in either direction.
     """
 
+    TARGETS = (
+        "post", "comment", "message", "person", "event", "event_photo", "group"
+    )
+
+    person = serializers.IntegerField(write_only=True, required=False)
+    event = serializers.IntegerField(write_only=True, required=False)
+    event_photo = serializers.IntegerField(write_only=True, required=False)
+    group = serializers.IntegerField(write_only=True, required=False)
     reason = serializers.CharField(
         max_length=REPORT_REASON_MAX_LENGTH,
         required=False,
@@ -1188,15 +1190,15 @@ class ReportCreateSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Report
-        fields = ("id", "post", "comment", "message", "reason", "created_at")
+        fields = (
+            "id", "post", "comment", "message", "person", "event", "event_photo",
+            "group", "category", "reason", "created_at",
+        )
         read_only_fields = ("id", "created_at")
 
     def validate(self, attrs):
-        targets = [attrs.get("post"), attrs.get("comment"), attrs.get("message")]
-        if sum(1 for t in targets if t is not None) != 1:
-            raise serializers.ValidationError(
-                "Report exactly one of a post, a comment or a message."
-            )
+        if sum(attrs.get(name) is not None for name in self.TARGETS) != 1:
+            raise serializers.ValidationError("Report exactly one thing.")
         return attrs
 
 
@@ -1252,8 +1254,10 @@ class NotificationSerializer(serializers.ModelSerializer):
         return obj.addressed_at is not None
 
     def get_text(self, obj):
-        name = self._actor_name(obj)
         K = Notification.Kind
+        if obj.kind == K.REPORT_ANSWERED:
+            return outcome_text(obj.report)
+        name = self._actor_name(obj)
         if obj.kind == K.POST_REPLY:
             return f"{name} replied to your post"
         if obj.kind == K.COMMENT_REPLY:

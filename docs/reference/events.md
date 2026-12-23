@@ -188,9 +188,8 @@ deliberate:
   group admin who isn't connected to an uploader never sees that photo and has
   no id to remove. Behind them sits the maintainer: `EventPhoto` is registered
   in the Django admin, and deactivating an account still sweeps everything it
-  authored. A member-facing **report** flow is the honest fix for the gap
-  between those two and is tracked separately — this is not a moderation story
-  that's finished.
+  authored. Anyone who can see a photo can also report it to us
+  ([moderation.md](moderation.md#reporting)).
 
 **A photo you can't see is a 404, not a 403** — `can_view_comment`'s split, not
 `PostDetailView`'s. The container gate can't decide this one: `EventPhoto.id` is

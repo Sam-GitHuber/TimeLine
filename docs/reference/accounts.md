@@ -805,8 +805,8 @@ matters.
 
 ## Reporting & moderation
 
-A quiet **Report** control on posts, comments and messages (hidden on your own) →
-`POST /api/reports/` → a `Report` row. We read it and act with commands on the
+A quiet **Report** control on whatever isn't yours → `POST /api/reports/` → a
+`Report` row. We read it and act with commands on the
 server. [moderation.md](moderation.md) has how reports and removals work,
 [deploy.md](../deploy.md) has the commands, and
 [messaging.md](messaging.md#moderation-a-report-is-the-only-window) has why a report
@@ -974,7 +974,7 @@ isn't blocked. A tripped limit is a clean `429`. Two non-obvious decisions:
 ### Usage limits
 
 What one signed-in person can do: connection requests, posts, photos, comments,
-messages and new groups, plus requests waiting at once and total photo storage.
+messages, new groups and reports, plus requests waiting at once and total photo storage.
 The numbers are in `settings.py` (`USAGE_LIMITS` and below), each with a lower
 one for an account's first 7 days, and each settable by environment variable
 (`DJANGO_LIMIT_POSTS`, `DJANGO_LIMIT_POSTS_NEW`). The code is `api/limits.py`.

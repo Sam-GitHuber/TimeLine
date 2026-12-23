@@ -37,8 +37,11 @@ export default function SupportPage() {
 
       <Section heading="Reporting something">
         <P>
-          To report a post, comment or message that shouldn’t be on TimeLine,
-          use <strong>Report</strong> in its ⋯ menu. To stop someone contacting
+          To report something that shouldn’t be on TimeLine, use{" "}
+          <strong>Report</strong> in its ⋯ menu. You can also report a person from
+          their profile, an event or one of its photos, and a group. We aim to look
+          within two days, or the same day if someone could be in danger, and we’ll
+          tell you what we decide. To stop someone contacting
           you, open their profile and choose <strong>Block</strong>. You can also
           email us about anything you’d rather not report in the app.
         </P>

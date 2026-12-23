@@ -1,12 +1,14 @@
 import { useRef, useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { api } from "../../api.js";
+import { useAuth } from "../../auth.jsx";
 import { serverMessage } from "../../errors.js";
 import { useFetchAllPages, useInfiniteList } from "../../hooks.js";
 import Lightbox from "../Lightbox.jsx";
 import LoadMoreButton from "../LoadMoreButton.jsx";
 import PhotoGrid from "../PhotoGrid.jsx";
 import ConfirmDeleteDialog from "../ConfirmDeleteDialog.jsx";
+import { ReportModal } from "../ReportModal.jsx";
 
 // Kept in step with the backend's per-request cap (`api.imaging`'s
 // MAX_PHOTOS_PER_UPLOAD) so we stop before a doomed request rather than after a
@@ -27,9 +29,11 @@ const MAX_PER_UPLOAD = 10;
 // arrives — but it's why the count here can differ from what someone standing
 // next to you sees, and why the empty state doesn't claim the album is empty.
 export default function EventPhotos({ eventId, onChange }) {
+  const { user } = useAuth();
   const inputRef = useRef(null);
   const [lightboxIndex, setLightboxIndex] = useState(null);
   const [pendingDelete, setPendingDelete] = useState(null);
+  const [reporting, setReporting] = useState(null);
   // A refused write is otherwise completely silent here: the grid simply
   // doesn't grow, which reads as "the upload is still going". See
   // connections.md — the server's words when it wrote any, our own per-action
@@ -195,6 +199,19 @@ export default function EventPhotos({ eventId, onChange }) {
           onDelete={
             current.can_delete ? () => setPendingDelete(current) : undefined
           }
+          onReport={
+            current.uploader && current.uploader.id !== user?.pk
+              ? () => setReporting(current)
+              : undefined
+          }
+        />
+      )}
+
+      {reporting && (
+        <ReportModal
+          eventPhotoId={reporting.id}
+          ownerId={reporting.uploader.id}
+          onClose={() => setReporting(null)}
         />
       )}
 

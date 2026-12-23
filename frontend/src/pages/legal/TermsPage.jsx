@@ -89,8 +89,7 @@ export default function TermsPage() {
       <Section heading="6. Reporting content">
         <P>
           If you believe something on the Service infringes your rights or
-          shouldn’t be here, use the “Report” option on the post or comment, or
-          email us at{" "}
+          shouldn’t be here, use the “Report” option next to it, or email us at{" "}
           <a href={`mailto:${CONTACT}`} className="text-accent-deep hover:underline">
             {CONTACT}
           </a>

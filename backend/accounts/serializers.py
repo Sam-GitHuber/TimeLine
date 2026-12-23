@@ -244,6 +244,10 @@ class UserDetailsSerializer(BaseUserDetailsSerializer):
             # first_name / last_name / bio via the base implementation.
             instance = super().update(instance, validated_data)
 
+            if processed is not None or remove_avatar:
+                from api.hiding import keep_if_reported  # It imports from this app.
+
+                keep_if_reported(instance)
             if processed is not None:
                 save_avatar(instance, processed)
                 instance.save(update_fields=AVATAR_FIELDS)

@@ -3362,7 +3362,7 @@ shape rather than a loophole:
   across a gap gets a 404 on a message from inside it, exactly as the thread does.
 
 The snapshot appears only on a report's **detail** page, never the changelist, and
-`message_text` is deliberately not searchable — the triage queue shouldn't be a
+`reported_text` is deliberately not searchable — the triage queue shouldn't be a
 keyword search over reported private messages.
 
 ## Not end-to-end encrypted (yet)
