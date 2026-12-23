@@ -152,6 +152,28 @@ class PeopleListTests(FindingPeopleBase):
                 self.assertFalse(self.listed(query))
 
 
+class BlockedPeopleTests(FindingPeopleBase):
+    def test_lists_only_the_people_you_blocked_by_name(self):
+        bea = make_user("bea@example.com", first_name="Bea", last_name="Blocker")
+        Block.objects.create(blocker=self.me, blocked=self.ada)
+        Block.objects.create(blocker=bea, blocked=self.me)
+        Block.objects.create(blocker=bea, blocked=self.ada)
+        self.assertEqual(
+            self.client.get("/api/blocks/").json(),
+            {"results": [{"id": self.ada.pk, "display_name": "Ada Lovelace"}]},
+        )
+
+    def test_unblocking_takes_them_off(self):
+        self.client.post(block_url(self.ada))
+        self.assertEqual(len(self.client.get("/api/blocks/").json()["results"]), 1)
+        self.client.delete(block_url(self.ada))
+        self.assertEqual(self.client.get("/api/blocks/").json(), {"results": []})
+
+    def test_needs_a_login(self):
+        self.client.force_authenticate(None)
+        self.assertIn(self.client.get("/api/blocks/").status_code, (401, 403))
+
+
 class InviteLinkTests(FindingPeopleBase):
     def test_your_code_is_created_once_and_kept(self):
         self.assertIsNone(self.me.invite_code)

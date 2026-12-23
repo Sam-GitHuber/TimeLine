@@ -112,6 +112,7 @@ urlpatterns = [
         views.BlockView.as_view(),
         name="user-block",
     ),
+    path("blocks/", views.BlockedPeopleView.as_view(), name="blocked-people"),
     path(
         "users/<int:pk>/disconnect-impact/",
         views.DisconnectImpactView.as_view(),

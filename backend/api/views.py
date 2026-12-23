@@ -4389,6 +4389,31 @@ class BlockView(APIView):
         )
 
 
+class BlockedPeopleView(APIView):
+    """``GET /blocks/`` — the people *you* have blocked, most recent first.
+
+    Blocked people are left out of search, so without this there'd be no way
+    back to an Unblock button. It never says who has blocked you. Names only,
+    like anyone you're not connected with, and not paginated: a partial list
+    would hide a block from the person who set it.
+    """
+
+    def get(self, request):
+        blocks = (
+            Block.objects.filter(blocker=request.user, blocked__is_active=True)
+            .select_related("blocked")
+            .order_by("-created_at", "-pk")
+        )
+        return Response(
+            {
+                "results": [
+                    {"id": b.blocked_id, "display_name": b.blocked.display_name}
+                    for b in blocks
+                ]
+            }
+        )
+
+
 class DisconnectImpactView(APIView):
     """``GET /users/<pk>/disconnect-impact/`` — the chats a disconnect or
     block against this user would drop you out of, so the frontend can warn

@@ -1,5 +1,6 @@
 import NotificationPreferencesSection from "../components/NotificationPreferencesSection.jsx";
 import PrivacySection from "../components/PrivacySection.jsx";
+import BlockedPeopleSection from "../components/BlockedPeopleSection.jsx";
 import ChangePasswordSection from "../components/ChangePasswordSection.jsx";
 import DeleteAccountSection from "../components/DeleteAccountSection.jsx";
 
@@ -17,6 +18,8 @@ export default function SettingsPage() {
       <NotificationPreferencesSection />
 
       <PrivacySection />
+
+      <BlockedPeopleSection />
 
       <ChangePasswordSection />
 

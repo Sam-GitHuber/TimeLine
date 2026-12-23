@@ -708,6 +708,9 @@ export const api = {
   unblockUser: (userId) =>
     request(`/api/users/${userId}/block/`, { method: "DELETE" }),
 
+  // The people you've blocked (names only), for Settings.
+  listBlockedUsers: () => request("/api/blocks/"),
+
   // Create a multi-person chat. participantIds are your connections; a
   // non-connection is rejected. Optional title, and groupId to scope it to a
   // Phase 6 group (everyone must be a member of it).

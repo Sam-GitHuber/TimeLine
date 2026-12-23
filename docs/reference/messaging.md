@@ -1152,6 +1152,11 @@ A block in either direction hides the conversation from both lists, 404s the
 thread, bars (re)connecting, and flows through the sever path above. Unblock lifts
 only *your* own block (a mutual block is two independent rows).
 
+`GET /api/blocks/` lists the people you've blocked, names only, and the website
+shows it in **Settings → Blocked people** with an Unblock button. Blocked people
+don't appear in search, so this is how you get back to them. It never says who has
+blocked you.
+
 **A block that fails has to say so — this is the one place where a silent write
 failure is a safety problem** (issue #236). The clients originally closed the
 confirmation modal *before* firing the mutation and had no error path at all, so a

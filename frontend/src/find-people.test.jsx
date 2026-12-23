@@ -3,6 +3,7 @@ import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Routes, Route } from "react-router-dom";
 import App from "./App.jsx";
+import BlockedPeopleSection from "./components/BlockedPeopleSection.jsx";
 import FindPeople from "./components/FindPeople.jsx";
 import PrivacySection from "./components/PrivacySection.jsx";
 import InviteLandingPage from "./pages/InviteLandingPage.jsx";
@@ -20,6 +21,8 @@ vi.mock("./api.js", () => ({
     getInvite: vi.fn(),
     connect: vi.fn(),
     setFindableByName: vi.fn(),
+    listBlockedUsers: vi.fn(),
+    unblockUser: vi.fn(),
   },
 }));
 
@@ -196,4 +199,44 @@ it("lets you stop people finding you by name", async () => {
   );
   await waitFor(() => expect(refreshUser).toHaveBeenCalled());
   expect(api.setFindableByName).toHaveBeenCalledWith(false);
+});
+
+describe("blocked people in Settings", () => {
+  const blocked = { results: [{ id: 2, display_name: "Ada Lovelace" }] };
+
+  it("unblocks someone and takes them off the list", async () => {
+    const user = userEvent.setup();
+    api.listBlockedUsers
+      .mockResolvedValueOnce(blocked)
+      .mockResolvedValue({ results: [] });
+    api.unblockUser.mockResolvedValue({});
+    renderWithAuth(<BlockedPeopleSection />);
+    expect(await screen.findByText("Ada Lovelace")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Unblock" }));
+    expect(
+      await screen.findByText("You haven’t blocked anyone.")
+    ).toBeInTheDocument();
+    expect(api.unblockUser).toHaveBeenCalledWith(2);
+  });
+
+  it("keeps them listed and says so when unblocking fails", async () => {
+    const user = userEvent.setup();
+    api.listBlockedUsers.mockResolvedValue(blocked);
+    api.unblockUser.mockRejectedValue(unauthoredError());
+    renderWithAuth(<BlockedPeopleSection />);
+    await user.click(await screen.findByRole("button", { name: "Unblock" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "they’re still blocked"
+    );
+    expect(screen.getByText("Ada Lovelace")).toBeInTheDocument();
+  });
+
+  it("doesn’t claim nobody is blocked when the list fails to load", async () => {
+    api.listBlockedUsers.mockRejectedValue(unauthoredError());
+    renderWithAuth(<BlockedPeopleSection />);
+    expect(
+      await screen.findByText("Couldn’t load who you’ve blocked.")
+    ).toBeInTheDocument();
+    expect(screen.queryByText("You haven’t blocked anyone.")).toBeNull();
+  });
 });

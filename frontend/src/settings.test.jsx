@@ -16,12 +16,14 @@ vi.mock("./api.js", () => ({
     changePassword: vi.fn(),
     deleteAccount: vi.fn(),
     setReadReceipts: vi.fn(),
+    listBlockedUsers: vi.fn(),
   },
 }));
 
 beforeEach(() => {
   vi.clearAllMocks();
   api.getNotificationPreferences.mockResolvedValue({});
+  api.listBlockedUsers.mockResolvedValue({ results: [] });
 });
 
 describe("Settings page", () => {
