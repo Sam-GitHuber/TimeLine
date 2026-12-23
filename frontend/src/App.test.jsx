@@ -223,7 +223,7 @@ describe("Profile page", () => {
       Object.assign(new Error("Not found"), { status: 404 })
     );
     renderAt("/u/999");
-    expect(await screen.findByText("User not found")).toBeInTheDocument();
+    expect(await screen.findByText("This profile isn’t available")).toBeInTheDocument();
   });
 
   it("shows a retryable error (not 'not found') for a transient failure", async () => {
@@ -235,7 +235,7 @@ describe("Profile page", () => {
     expect(
       await screen.findByRole("button", { name: /try again/i })
     ).toBeInTheDocument();
-    expect(screen.queryByText("User not found")).not.toBeInTheDocument();
+    expect(screen.queryByText("This profile isn’t available")).not.toBeInTheDocument();
   });
 
   // A failed *refetch* keeps the data the query already has — `query-core`'s
@@ -278,7 +278,7 @@ describe("Profile page", () => {
     api.getUser.mockRejectedValue(apiError("Not found.", 404));
     await failRefetch(queryClient, ["user", 2]);
 
-    expect(await screen.findByText("User not found")).toBeInTheDocument();
+    expect(await screen.findByText("This profile isn’t available")).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Priya" })).toBeNull();
   });
 

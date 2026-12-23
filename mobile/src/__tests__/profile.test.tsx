@@ -698,7 +698,7 @@ describe('a refresh that fails', () => {
       await client.invalidateQueries({ queryKey: ['user', 2] });
     });
 
-    expect(await screen.findByText('User not found')).toBeTruthy();
+    expect(await screen.findByText('This profile isn’t available')).toBeTruthy();
     expect(screen.queryByText('A day on the hills')).toBeNull();
   });
 

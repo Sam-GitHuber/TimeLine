@@ -152,7 +152,8 @@ export default function ProfileScreen() {
     else router.replace('/');
   };
 
-  // A real 404 means "no such user"; a transient 5xx/network error must not
+  // A real 404 means they don't exist or you can't open their profile (the
+  // server doesn't say which); a transient 5xx/network error must not
   // masquerade as that, so it gets a retry instead of telling someone a user who
   // exists doesn't.
   const notFound =
@@ -309,8 +310,10 @@ export default function ProfileScreen() {
           fetch disabled, so it counts as having content of its own. */}
       {notFound ? (
         <View style={styles.centre}>
-          <Text style={styles.emptyTitle}>User not found</Text>
-          <Text style={styles.emptyBody}>No one here goes by that id.</Text>
+          <Text style={styles.emptyTitle}>This profile isn’t available</Text>
+          <Text style={styles.emptyBody}>
+            Search for them by name, or ask them for their link.
+          </Text>
         </View>
       ) : !hasProfile ? (
         userQuery.isError ? (

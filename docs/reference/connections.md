@@ -63,6 +63,24 @@ TimeLine is for people you already know, so you find someone by **name** or by
   withholds the photo and bio. The name is what tells you it's the right person.
   (Someone's photo does appear on their request in your inbox: they chose to
   approach you.)
+- **Knowing someone's id isn't enough to open their profile.** `viewable_people`
+  in `views.py` is the one rule, used by every `/api/users/<id>/…` endpoint. You
+  need a connection or a request (either way), an active group or a chat in
+  common, or to have found them by link or name. Anyone else is a 404 that reads
+  the same as an id that doesn't exist, as is someone who has blocked you. You can
+  still open someone *you* blocked, to unblock them, and their block on you
+  doesn't stop you blocking them back.
+- **Having found someone lasts a day** (`ProfileAccess`). The server records it
+  when it answers a search or an invite link, so clients just open the profile as
+  usual. The same row is written when you disconnect from or block a connection,
+  or turn down a request, so you can undo it or go on to block them. Nothing you
+  can do alone renews it: withdrawing your own request or unblocking doesn't.
+  Resetting your link and
+  blocking someone both delete it. It says who looked for whom, so expired rows
+  are deleted and it isn't in the admin.
+- **`GET /api/users/` isn't a directory.** It lists your connections and open
+  requests only. `?filter=discover` survives for app version 1.0, whose Discover
+  tab still calls it, and returns just the requests.
 - **Logged out**, `/i/<code>` doesn't say whose link it is. An iPhone goes on to
   the App Store, once per tab so that coming back doesn't bounce you out again.
   The App Store can't pass the link to a new app, so the page asks people to scan
