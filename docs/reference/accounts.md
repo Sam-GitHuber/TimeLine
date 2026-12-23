@@ -496,6 +496,8 @@ through `accounts/suspension.py`:
 - **A browser still holding their cookie counts as logged out** rather than
   getting an error, so it can reach that message
   (`accounts/authentication.py`).
+- **A group they alone ran gets another admin**, the longest-standing member who can
+  log in, as when an account is deleted (`hand_over_groups`).
 - **Reinstating makes the account active**, even if it had never been approved.
 - **Every action is recorded** in `ModerationAction`: what, who, when and why. The
   record stays if the account is deleted.
@@ -803,20 +805,12 @@ matters.
 
 ## Reporting & moderation
 
-A quiet **Report** control on posts + comments (hidden on your own) →
-`POST /api/reports/` → a `Report` row (exactly one of post / comment / message,
-DB-enforced) surfaced in a Django-admin moderation queue (filter to `open`, remove
-the content, mark resolved). Removal itself stays a manual admin action (the
-maintainer's judgement). Chosen over an email-only takedown path so it's
-self-contained and testable. See also the moderation runbook in
-[deploy.md](../deploy.md).
-
-**Messages are reportable too, and they're the special case** (Phase 9b): the admin
-can no longer read a conversation at all, so a report is the *only* path by which
-message text reaches the maintainer, and the row carries a server-written snapshot
-of the reported text. [messaging.md](messaging.md#moderation-a-report-is-the-only-window)
-owns that story — the visibility gate, the snapshot's rationale, and why deleted
-messages can't be reported.
+A quiet **Report** control on posts, comments and messages (hidden on your own) →
+`POST /api/reports/` → a `Report` row. We read it and act with commands on the
+server. [moderation.md](moderation.md) has how reports and removals work,
+[deploy.md](../deploy.md) has the commands, and
+[messaging.md](messaging.md#moderation-a-report-is-the-only-window) has why a report
+is the only way a message's text reaches us.
 
 **Mobile (Phase 9 E4a).** The iOS app surfaces the same controls against the same
 endpoints — App Review requires working report **and** block for a social app. A

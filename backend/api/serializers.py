@@ -145,6 +145,28 @@ class PostImageSerializer(serializers.ModelSerializer):
         return absolute_media_url(obj.thumbnail, self.context.get("request"))
 
 
+def _is_mine(author_id, context):
+    request = context.get("request")
+    return request is not None and request.user.pk == author_id
+
+
+def tell_author(data, obj, author_id, context, what):
+    """If we've hidden ``obj``, put the notice where its text was, for its author.
+
+    To everyone else it stays as it is in the database: deleted, and empty.
+    Sending it as ordinary text means every version of the app can show it.
+    """
+    if obj.hidden_at and _is_mine(author_id, context):
+        from .hiding import notice  # ``hiding`` imports from ``accounts``.
+
+        data["text"] = notice(what)
+        data["is_removed"] = True
+        for flag, value in (("deleted_at", None), ("is_deleted", False)):
+            if flag in data:
+                data[flag] = value
+    return data
+
+
 class PostSerializer(serializers.ModelSerializer):
     """Read + create a post.
 
@@ -206,6 +228,10 @@ class PostSerializer(serializers.ModelSerializer):
             # written from the request body.
             "edited_at",
         )
+
+    def to_representation(self, obj):
+        data = super().to_representation(obj)
+        return tell_author(data, obj, obj.author_id, self.context, "post")
 
     def get_group(self, obj):
         if obj.group_id is None:
@@ -354,6 +380,10 @@ class CommentSerializer(serializers.ModelSerializer):
             "reactions",
         )
         read_only_fields = ("edited_at", "deleted_at")
+
+    def to_representation(self, obj):
+        data = super().to_representation(obj)
+        return tell_author(data, obj, obj.author_id, self.context, "comment")
 
     def get_replies(self, obj):
         children = getattr(obj, "_visible_children", [])
@@ -564,6 +594,10 @@ class MessageSerializer(serializers.ModelSerializer):
             "attachments",
             "mentions",
         )
+
+    def to_representation(self, obj):
+        data = super().to_representation(obj)
+        return tell_author(data, obj, obj.sender_id, self.context, "message")
 
     def get_reactions(self, obj):
         request = self.context.get("request")
@@ -982,7 +1016,7 @@ class ConversationSerializer(serializers.ModelSerializer):
         message = getattr(obj, "_last_message", None)
         if message is None:
             return None
-        return {
+        data = {
             "text": "" if message.is_deleted else message.text,
             "is_deleted": message.is_deleted,
             "sender_id": message.sender_id,
@@ -995,6 +1029,7 @@ class ConversationSerializer(serializers.ModelSerializer):
             # that survives the server not being able to see it under E2E.
             "attachment_count": 0 if message.is_deleted else len(message.attachments.all()),
         }
+        return tell_author(data, message, message.sender_id, self.context, "message")
 
 
 class ConversationRenameSerializer(serializers.Serializer):
@@ -1139,9 +1174,9 @@ class ReportCreateSerializer(serializers.ModelSerializer):
     constraint is the ultimate guardrail; validating here too gives a clean 400
     instead of a 500.
 
-    ``message_text`` (the snapshot the maintainer reads) is **not a field here**
-    in either direction: the view writes it from the message row, so a reporter
-    can neither forge it nor read it back.
+    The copy of the text that we read is **not a field here** in either direction:
+    ``Report.save`` takes it from the row, so a reporter can neither forge it nor
+    read it back.
     """
 
     reason = serializers.CharField(

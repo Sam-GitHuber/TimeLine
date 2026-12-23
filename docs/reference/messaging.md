@@ -3341,7 +3341,7 @@ they had no business reading, and nothing in operating the site needs that.
 
 **The one legitimate reason to read a message is an abuse report, so that's the
 only route.** A reporter attaches the specific message, and the `Report` row
-stores its own **snapshot** of that text (`Report.message_text`), which the
+stores its own **snapshot** of that text (`Report.reported_text`), which the
 maintainer reads in the report's admin page. Four properties make this the right
 shape rather than a loophole:
 

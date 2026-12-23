@@ -11,6 +11,7 @@ from .imaging import (
     event_photo_upload_to,
     group_avatar_thumb_upload_to,
     group_avatar_upload_to,
+    kept_file_upload_to,
     message_attachment_thumb_upload_to,
     message_attachment_upload_to,
     post_image_upload_to,
@@ -56,6 +57,9 @@ class Post(models.Model):
     # a real content edit, never an incidental ``save()`` — mirroring how
     # ``Conversation.updated_at`` is bumped deliberately, not automatically.
     edited_at = models.DateTimeField(null=True, blank=True)
+    # Set while we've taken this down. The content is in ``KeptContent``, and its
+    # author sees a notice. Change it only through ``api.hiding``.
+    hidden_at = models.DateTimeField(null=True, blank=True, editable=False)
 
     class Meta:
         # Default to newest-first everywhere this model is queried. The ``-id``
@@ -334,6 +338,9 @@ class Comment(models.Model):
     # replies a viewer can't see is then hidden *for that viewer* by the tree
     # builder — see ``build_visible_comment_tree``.
     deleted_at = models.DateTimeField(null=True, blank=True)
+    # Set while we've taken this down. The content is in ``KeptContent``, and its
+    # author sees a notice. Change it only through ``api.hiding``.
+    hidden_at = models.DateTimeField(null=True, blank=True, editable=False)
 
     class Meta:
         # Oldest-first: a comment thread reads top-to-bottom in the order it was
@@ -585,6 +592,9 @@ class Message(models.Model):
     text = models.TextField(blank=True)
     created_at = models.DateTimeField(auto_now_add=True, db_index=True)
     deleted_at = models.DateTimeField(null=True, blank=True)
+    # Set while we've taken this down. The content is in ``KeptContent``, and its
+    # author sees a notice. Change it only through ``api.hiding``.
+    hidden_at = models.DateTimeField(null=True, blank=True, editable=False)
     # NULL = never edited. Not ``auto_now``: only an edit stamps it, whereas
     # ``auto_now`` would also fire on the soft-delete write and mislabel a
     # deleted message as edited.
@@ -1093,40 +1103,29 @@ def interval_spans(when):
 REPORT_REASON_MAX_LENGTH = 1000
 
 
+class ContentKind(models.TextChoices):
+    POST = "post", "Post"
+    COMMENT = "comment", "Comment"
+    MESSAGE = "message", "Message"
+    EVENT_PHOTO = "event-photo", "Event photo"
+    PROFILE_PHOTO = "profile-photo", "Profile photo"
+    BIO = "bio", "Bio"
+
+
 class Report(models.Model):
-    """A member's report of a post, comment or message for the maintainer to
-    review (Phase 7 — content-takedown path; messages added in Phase 9b M0).
+    """A member's report of a post, comment or message, for us to look at.
 
-    Required before inviting real people: as an operator we need a way for
-    someone to flag content they believe infringes copyright or shouldn't be
-    here, and for the maintainer to act on it (see the Legal / IP notes in
-    docs/SHARED.md). The report just *records the flag*; removal is a manual
-    admin action — the maintainer reads the reported item in the Django admin
-    (where posts and comments are already moderatable) and deletes it if
-    warranted, then marks the report resolved.
+    **It outlives what it's about.** ``kind``, ``number``, ``reported_user_number``
+    and ``reported_text`` are copied from the row when the report is made, never
+    from the request, so a reporter can't put words in someone's mouth and an
+    author can't empty a report by deleting the thing. If the content is deleted
+    while the report is open, ``api.hiding`` keeps a copy with its photos.
 
-    A report targets **exactly one** of a post, a comment or a message (a DB
-    check constraint enforces it). ``reporter`` is CASCADE: if someone deletes
-    their account their open reports go with them (the flag was theirs to make).
-    The target FKs are CASCADE too — once the content is gone the report has done
-    its job.
-
-    **A reported message is the only way message text reaches the admin**, and
-    the reason ``message_text`` exists. The Django admin deliberately cannot
-    render a conversation's messages (see ``api/admin.py``), so a report has to
-    carry its own copy of what was flagged:
-
-    - Message deletion is *soft* — the sender can blank the text a second after
-      being reported, which would leave the maintainer an empty report about
-      nothing. The snapshot is the evidence, and it's what makes acting on a
-      report possible at all.
-    - It's written **server-side from the message row**, never from the request
-      body: a reporter must not be able to put words in someone else's mouth in
-      the moderation queue.
-    - It is content the reporter *deliberately showed the maintainer*, which is
-      the whole point — access to message text is now scoped to "what was
-      reported", not "whatever the maintainer feels like reading".
+    For a message this is the only way its text reaches us: the admin can't show
+    a conversation. We see what someone chose to show us, and nothing around it.
     """
+
+    Kind = ContentKind
 
     class Status(models.TextChoices):
         OPEN = "open", "Open"
@@ -1135,34 +1134,24 @@ class Report(models.Model):
 
     reporter = models.ForeignKey(
         settings.AUTH_USER_MODEL,
-        on_delete=models.CASCADE,
+        on_delete=models.SET_NULL,
+        null=True,
         related_name="reports_made",
     )
+    # The live row, while there is one.
     post = models.ForeignKey(
-        Post,
-        on_delete=models.CASCADE,
-        null=True,
-        blank=True,
-        related_name="reports",
+        Post, on_delete=models.SET_NULL, null=True, blank=True, related_name="reports"
     )
     comment = models.ForeignKey(
-        Comment,
-        on_delete=models.CASCADE,
-        null=True,
-        blank=True,
-        related_name="reports",
+        Comment, on_delete=models.SET_NULL, null=True, blank=True, related_name="reports"
     )
     message = models.ForeignKey(
-        "Message",
-        on_delete=models.CASCADE,
-        null=True,
-        blank=True,
-        related_name="reports",
+        "Message", on_delete=models.SET_NULL, null=True, blank=True, related_name="reports"
     )
-    # The flagged message's text as it read when reported — see the class
-    # docstring. Empty for a post/comment report (those are readable in their
-    # own admin, so there's nothing to snapshot).
-    message_text = models.TextField(blank=True, default="")
+    kind = models.CharField(max_length=20, choices=ContentKind.choices, editable=False)
+    number = models.PositiveBigIntegerField(editable=False)
+    reported_user_number = models.PositiveBigIntegerField(null=True, editable=False)
+    reported_text = models.TextField(blank=True, default="")
     reason = models.TextField(blank=True, max_length=REPORT_REASON_MAX_LENGTH)
     status = models.CharField(
         max_length=9,
@@ -1174,63 +1163,93 @@ class Report(models.Model):
 
     class Meta:
         ordering = ["-created_at", "-id"]
+        indexes = [models.Index(fields=["kind", "number"])]
         constraints = [
-            # Exactly one target: a report is about a post, a comment or a
-            # message — never two, never none. Written as three explicit
-            # alternatives rather than counting NULLs so it reads the same on
-            # Postgres and SQLite.
+            # Never two targets. None is fine: that's a report whose subject has
+            # been deleted.
             models.CheckConstraint(
                 condition=(
-                    models.Q(
-                        post__isnull=False,
-                        comment__isnull=True,
-                        message__isnull=True,
-                    )
-                    | models.Q(
-                        post__isnull=True,
-                        comment__isnull=False,
-                        message__isnull=True,
-                    )
-                    | models.Q(
-                        post__isnull=True,
-                        comment__isnull=True,
-                        message__isnull=False,
-                    )
+                    models.Q(post__isnull=True, comment__isnull=True)
+                    | models.Q(post__isnull=True, message__isnull=True)
+                    | models.Q(comment__isnull=True, message__isnull=True)
                 ),
-                name="report_targets_exactly_one",
+                name="report_targets_at_most_one",
             ),
-            # One open flag per (reporter, target): don't let a double-click or a
-            # repeat click stack duplicate rows in the moderation queue. The
-            # target column that isn't in use is NULL, and both Postgres and
-            # SQLite treat NULLs as distinct, so a comment-report (post NULL)
-            # never collides on the post constraint, and vice-versa. The view
-            # also pre-checks and returns the existing report, so this is the
-            # race-proof backstop, not the first line of defence.
+            # A double-click mustn't make two. The view checks first; this covers
+            # two requests at once.
             models.UniqueConstraint(
-                fields=["reporter", "post"],
-                name="one_report_per_reporter_post",
-            ),
-            models.UniqueConstraint(
-                fields=["reporter", "comment"],
-                name="one_report_per_reporter_comment",
-            ),
-            models.UniqueConstraint(
-                fields=["reporter", "message"],
-                name="one_report_per_reporter_message",
+                fields=["reporter", "kind", "number"],
+                name="one_report_per_reporter_target",
             ),
         ]
 
+    def save(self, *args, **kwargs):
+        if self._state.adding and not self.kind:
+            target = self.post or self.comment or self.message
+            self.kind = target._meta.model_name
+            self.number = target.pk
+            author = target.sender if self.message else target.author
+            self.reported_user_number = author.pk
+            self.reported_text = target.text
+        super().save(*args, **kwargs)
+
     def target_label(self):
-        """Human-readable target, e.g. ``"message #12"`` — shared by ``__str__``
-        and the admin column so the two can't word it differently."""
-        if self.post_id:
-            return f"post #{self.post_id}"
-        if self.comment_id:
-            return f"comment #{self.comment_id}"
-        return f"message #{self.message_id}"
+        return f"{self.get_kind_display().lower()} #{self.number}"
 
     def __str__(self):
-        return f"report #{self.pk} on {self.target_label()} ({self.status})"
+        return f"{self.reporter} → {self.target_label()} ({self.status})"
+
+
+class KeptContent(models.Model):
+    """A copy of something a member shared, out of everyone's reach.
+
+    Made when we hide something, when we ask to keep it, or when its author
+    deletes it while a report about it is open. ``api.hiding`` does all three.
+    """
+
+    Kind = ContentKind
+
+    kind = models.CharField(max_length=20, choices=ContentKind.choices)
+    # The row's id. For a profile photo or bio, the account's.
+    number = models.PositiveBigIntegerField()
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        related_name="kept_content",
+    )
+    user_number = models.PositiveBigIntegerField()
+    text = models.TextField(blank=True, default="")
+    reason = models.TextField()
+    # Set while it's hidden, so null for a copy of something still showing.
+    hidden_at = models.DateTimeField(null=True, blank=True)
+    # Not deleted with the account or when the time to appeal runs out.
+    keep = models.BooleanField(default=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at", "-id"]
+        indexes = [models.Index(fields=["kind", "number"])]
+
+    def __str__(self):
+        return f"{self.kind} {self.number}"
+
+
+class KeptFile(models.Model):
+    """One photo belonging to a ``KeptContent``, with what's needed to put it back.
+
+    Under ``kept/``, which ``media_auth`` refuses to everyone.
+    """
+
+    content = models.ForeignKey(
+        KeptContent, on_delete=models.CASCADE, related_name="files"
+    )
+    image = models.FileField(upload_to=kept_file_upload_to)
+    thumbnail = models.FileField(upload_to=kept_file_upload_to)
+    details = models.JSONField(default=dict)
+
+    class Meta:
+        ordering = ["id"]
 
 
 class Group(models.Model):

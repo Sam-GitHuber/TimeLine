@@ -133,12 +133,13 @@ function messageActions({
    * "Replying to X" bar above the composer can never show. The phone built the
    * bar first, used it, and threw it away; the web starts where that ended.
    */
-  if (canSend) {
+  // One of yours that we've taken down: it's only a notice now.
+  if (canSend && !message.is_removed) {
     actions.push({ label: "Reply", onClick: () => onReply(message) });
   }
   if (mine) {
     const age = now - new Date(message.created_at).getTime();
-    if (allowEdit && canSend && age < MESSAGE_EDIT_WINDOW_MS) {
+    if (allowEdit && canSend && !message.is_removed && age < MESSAGE_EDIT_WINDOW_MS) {
       actions.push({ label: "Edit", onClick: () => onEdit(message) });
     }
     actions.push({

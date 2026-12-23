@@ -44,8 +44,10 @@ export default function PrivacyPage() {
             these terms and this policy at sign-up.
           </li>
           <li>
-            <strong>Suspensions</strong> — if we suspend an account, we keep a
-            record of when and why.
+            <strong>Reports and removals</strong> — if something is reported, we
+            keep a copy of it. If we remove something or suspend an account, we
+            keep a record of when and why, and a copy of what we removed so it can
+            be put back.
           </li>
           <li>
             <strong>Technical logs</strong> — our server keeps short-lived access
@@ -181,6 +183,12 @@ export default function PrivacyPage() {
           (up to about 30 days) until those backups age out and are overwritten.
           If you sign up but don’t confirm your email address, we delete the
           account after about a week.
+        </P>
+        <P>
+          If we remove something you shared, we delete our copy after about five
+          weeks. We may keep a copy of something for longer, even if you delete it
+          or your account, while we look into a report about it or if the law
+          requires it.
         </P>
       </Section>
 

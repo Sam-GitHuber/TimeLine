@@ -4558,7 +4558,7 @@ class GroupChatViewTests(APITestCase):
         self.assertEqual(by_user[first], "active")
         self.assertEqual(by_user[second], "pending")
 
-    def test_pending_member_does_not_get_last_message_text_leaked(self):
+    def test_pending_member_does_not_get_last_reported_text_leaked(self):
         """Finding: the ``last_message`` preview must be interval-clipped to
         what the viewer may see. A pending member is blocked from every message,
         so their list/detail payload must not carry the text of a message they
@@ -5571,10 +5571,10 @@ class MessageReportTests(APITestCase):
         self.assertEqual(report.message_id, self.message.pk)
         self.assertIsNone(report.post_id)
         self.assertIsNone(report.comment_id)
-        self.assertEqual(report.message_text, "something awful")
+        self.assertEqual(report.reported_text, "something awful")
         # The snapshot is for the maintainer, not the API: it must not come back
         # in the response either.
-        self.assertNotIn("message_text", resp.data)
+        self.assertNotIn("reported_text", resp.data)
 
     def test_the_snapshot_survives_the_sender_deleting_the_message(self):
         """The whole reason the snapshot exists: deletion is *soft* (it blanks
@@ -5591,17 +5591,17 @@ class MessageReportTests(APITestCase):
 
         self.message.refresh_from_db()
         self.assertEqual(self.message.text, "")
-        self.assertEqual(Report.objects.get().message_text, "something awful")
+        self.assertEqual(Report.objects.get().reported_text, "something awful")
 
     def test_the_snapshot_cannot_be_forged_by_the_reporter(self):
         # A body-supplied snapshot is ignored — it's written from the row.
         resp = self.client.post(
             REPORTS_URL,
-            {"message": self.message.pk, "message_text": "words I made up"},
+            {"message": self.message.pk, "reported_text": "words I made up"},
             format="json",
         )
         self.assertEqual(resp.status_code, status.HTTP_201_CREATED)
-        self.assertEqual(Report.objects.get().message_text, "something awful")
+        self.assertEqual(Report.objects.get().reported_text, "something awful")
 
     def test_cannot_report_a_message_in_a_thread_you_are_not_in(self):
         outsider = make_user("outsider@example.com")
@@ -5691,7 +5691,7 @@ class MessageReportTests(APITestCase):
         self.client.force_authenticate(demoted)
         resp = self.client.post(REPORTS_URL, {"message": seen.pk}, format="json")
         self.assertEqual(resp.status_code, status.HTTP_201_CREATED)
-        self.assertEqual(Report.objects.get().message_text, "abuse they received")
+        self.assertEqual(Report.objects.get().reported_text, "abuse they received")
 
     def test_a_blocked_pair_cannot_report_each_others_messages(self):
         Block.objects.create(blocker=self.sender, blocked=self.reporter)
@@ -5731,12 +5731,12 @@ class MessageReportTests(APITestCase):
         self.assertEqual(both.status_code, status.HTTP_400_BAD_REQUEST)
         self.assertEqual(Report.objects.count(), 0)
 
-    def test_a_post_report_still_works_and_snapshots_nothing(self):
+    def test_a_post_report_copies_its_text_too(self):
         # The widened target must not disturb the Phase 7 path.
         post = Post.objects.create(author=self.sender, text="a post")
         resp = self.client.post(REPORTS_URL, {"post": post.pk}, format="json")
         self.assertEqual(resp.status_code, status.HTTP_201_CREATED)
-        self.assertEqual(Report.objects.get().message_text, "")
+        self.assertEqual(Report.objects.get().reported_text, "a post")
 
 
 class AdminMessagePrivacyTests(APITestCase):
@@ -5807,7 +5807,7 @@ class AdminMessagePrivacyTests(APITestCase):
             resp = self.client.get(url)
             self.assertEqual(resp.status_code, 404, url)
 
-    def test_conversation_admin_shows_metadata_but_no_message_text(self):
+    def test_conversation_admin_shows_metadata_but_no_reported_text(self):
         changelist = self.client.get("/admin/api/conversation/")
         change = self.client.get(
             f"/admin/api/conversation/{self.convo.pk}/change/"
@@ -5824,7 +5824,7 @@ class AdminMessagePrivacyTests(APITestCase):
         return Report.objects.create(
             reporter=self.b,
             message=self.message,
-            message_text=self.message.text,
+            reported_text=self.message.text,
             reason="please look at this",
         )
 
@@ -5876,7 +5876,7 @@ class AdminMessagePrivacyTests(APITestCase):
         self.assertEqual(report.status, Report.Status.RESOLVED)
         # The reporter's words and the snapshot are not editable by the
         # maintainer — the evidence stays as it was submitted.
-        self.assertEqual(report.message_text, self.SECRET)
+        self.assertEqual(report.reported_text, self.SECRET)
         self.assertEqual(report.reason, "please look at this")
 
 
@@ -6034,6 +6034,7 @@ class MediaFileFieldRegistryTests(SimpleTestCase):
                 "api.PostImage": ("image", "thumbnail"),
                 "api.EventPhoto": ("image", "thumbnail"),
                 "api.MessageAttachment": ("file", "thumbnail"),
+                "api.KeptFile": ("image", "thumbnail"),
             },
         )
 
@@ -10934,7 +10935,7 @@ class ConversationPushPreviewTests(APITestCase):
 
     # --- What it says ---------------------------------------------------------
 
-    def test_it_returns_the_latest_message_text(self):
+    def test_it_returns_the_latest_reported_text(self):
         convo = self._direct()
         self._say(convo, self.ada, "older")
         self._say(convo, self.ada, "the newest one")
@@ -13804,7 +13805,7 @@ class SendPushesCommandTests(APITestCase):
 
     # --- Preview previews (Phase 10b) -----------------------------------------
 
-    def test_the_wire_body_never_carries_the_message_text(self):
+    def test_the_wire_body_never_carries_the_reported_text(self):
         # The rule the whole push design rests on, pinned on the wire rather
         # than in a helper: the body transits Expo and Apple/Google, so it names
         # the sender and never quotes them. Phase 10b adds previews *without*
@@ -14348,7 +14349,7 @@ class SendPushesCommandTests(APITestCase):
         with self.assertNumQueries(0):
             self.assertEqual(Command()._mention_messages([row], {}, {}), {})
 
-    def test_a_message_push_never_carries_the_message_text(self):
+    def test_a_message_push_never_carries_the_reported_text(self):
         # The body crosses Expo's servers and Apple's. Naming the sender is the
         # most we ever say; quoting a private message would be a real leak.
         self._queue_message(text="meet me at the usual place at nine")

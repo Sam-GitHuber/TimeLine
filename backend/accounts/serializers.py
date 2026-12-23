@@ -11,6 +11,7 @@ from django.contrib.auth import get_user_model
 from django.db import transaction
 from django.utils import timezone
 from rest_framework import serializers
+from rest_framework.exceptions import PermissionDenied
 
 from api.imaging import (
     AVATAR_FIELDS,
@@ -19,6 +20,7 @@ from api.imaging import (
     save_avatar,
 )
 from api.limits import accept_avatar
+from api.locking import lock_row
 
 User = get_user_model()
 
@@ -183,6 +185,8 @@ class UserDetailsSerializer(BaseUserDetailsSerializer):
     avatar_url = serializers.SerializerMethodField()
     avatar_thumb = serializers.SerializerMethodField()
     remove_avatar = serializers.BooleanField(write_only=True, required=False)
+    # Notices about things of theirs we've taken down. See ``api.hiding``.
+    removed = serializers.SerializerMethodField()
 
     class Meta(BaseUserDetailsSerializer.Meta):
         fields = (
@@ -196,11 +200,17 @@ class UserDetailsSerializer(BaseUserDetailsSerializer):
             "avatar_url",
             "avatar_thumb",
             "remove_avatar",
+            "removed",
             "is_staff",
             "send_read_receipts",
             "findable_by_name",
         )
         read_only_fields = ("pk", "email", "display_name", "is_staff")
+
+    def get_removed(self, user):
+        from api.hiding import removed_from  # It imports from this app.
+
+        return removed_from(user)
 
     def get_avatar_url(self, obj):
         return absolute_media_url(obj.avatar, self.context.get("request"))
@@ -227,6 +237,10 @@ class UserDetailsSerializer(BaseUserDetailsSerializer):
         # the row pointing at a JPEG that's already gone, which shows as a
         # broken avatar forever and can't be repaired without a re-upload.
         with transaction.atomic():
+            # This saves the whole row, so it has to be the latest one.
+            lock_row(instance)
+            if not instance.is_active:
+                raise PermissionDenied()
             # first_name / last_name / bio via the base implementation.
             instance = super().update(instance, validated_data)
 

@@ -7,15 +7,19 @@ from django.contrib.auth import get_user_model
 from django.contrib.auth.hashers import make_password
 from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError as DjangoValidationError
+from django.db import transaction
 from django.middleware.csrf import get_token
 from rest_framework import status
 from rest_framework.decorators import api_view, permission_classes
+from rest_framework.exceptions import PermissionDenied
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
 from rest_framework_simplejwt.utils import datetime_from_epoch
 from rest_framework_simplejwt.views import TokenRefreshView
+
+from api.locking import lock_row
 
 from . import bot_check, daily_limits
 from .email import send_password_reset_code, send_verification_code
@@ -159,6 +163,14 @@ class ThrottledPasswordChangeView(PasswordChangeView):
 
     throttle_classes = [ScopedRateThrottle]
     throttle_scope = "password_change"
+
+    @transaction.atomic
+    def post(self, request, *args, **kwargs):
+        # This saves the whole account row, so it has to be the latest one.
+        lock_row(request.user)
+        if not request.user.is_active:
+            raise PermissionDenied()
+        return super().post(request, *args, **kwargs)
 
 
 class SignUpChallengeView(APIView):

@@ -125,6 +125,7 @@ export default function PostCard({
           <PostMenu
             postId={post.id}
             authorId={author.id}
+            isRemoved={post.is_removed}
             onEdit={() => setEditing(true)}
           />
         </div>
@@ -138,7 +139,12 @@ export default function PostCard({
           />
         ) : (
           post.text && (
-            <p className="whitespace-pre-wrap break-words text-[1.02rem] leading-relaxed text-ink">
+            <p
+              className={`whitespace-pre-wrap break-words text-[1.02rem] leading-relaxed ${
+                // Our notice, not their words (docs/reference/moderation.md).
+                post.is_removed ? "italic text-ink-faint" : "text-ink"
+              }`}
+            >
               {post.text}
             </p>
           )
@@ -155,7 +161,9 @@ export default function PostCard({
           />
         )}
 
-        <ReactionBar postId={post.id} reactions={post.reactions} />
+        {!post.is_removed && (
+          <ReactionBar postId={post.id} reactions={post.reactions} />
+        )}
 
         <div className="mt-3 -ml-2 flex items-center gap-3">
           <button

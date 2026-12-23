@@ -3,7 +3,7 @@ import re
 import secrets
 from collections import defaultdict
 from datetime import timedelta
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
 
 from django.conf import settings as dj_settings
 from django.contrib.auth import get_user_model
@@ -41,7 +41,7 @@ from rest_framework.response import Response
 from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
 
-from . import limits, notifications
+from . import hiding, limits, notifications
 from .emoji import (
     MAX_REACTIONS_PER_USER_PER_TARGET,
     InvalidEmoji,
@@ -59,6 +59,7 @@ from .imaging import (
     process_image,
     save_avatar,
 )
+from .locking import lock_row
 from .models import (
     PROFILE_ACCESS_LIFETIME,
     REJECTED_REQUEST_LIFETIME,
@@ -1011,7 +1012,7 @@ def visible_posts(user, author=None, connected_ids=None, group=None):
         connected_ids = connected_user_ids(user)
     qs = (
         Post.objects.filter(
-            Q(author=user) | Q(author__in=connected_ids),
+            Q(author=user) | Q(author__in=connected_ids, hidden_at__isnull=True),
             author__is_active=True,
         )
         # select_related("group") so the serializer's group label doesn't fire a
@@ -1050,7 +1051,7 @@ def feed_posts(user, include_groups=False):
     ).values_list("group_id", flat=True)
     return (
         Post.objects.filter(
-            Q(author=user) | Q(author__in=connected_ids),
+            Q(author=user) | Q(author__in=connected_ids, hidden_at__isnull=True),
             author__is_active=True,
         )
         .filter(Q(group__isnull=True) | Q(group_id__in=group_ids))
@@ -1291,7 +1292,9 @@ def connection_status_annotation(user):
     )
 
 
-def build_visible_comment_tree(comments, visible_author_ids, root_id=None):
+def build_visible_comment_tree(
+    comments, visible_author_ids, root_id=None, viewer_id=None
+):
     """Turn a flat list of a post's comments into the nested tree a viewer may
     see, pruning whole subtrees rooted at an author they can't see.
 
@@ -1326,6 +1329,9 @@ def build_visible_comment_tree(comments, visible_author_ids, root_id=None):
     usual call), or a comment id to build just that comment's visible replies —
     which is how ``CommentDetailView`` renders an edit response without a second
     copy of these rules.
+
+    ``viewer_id`` keeps a comment of the viewer's own that we've hidden, so they
+    see the notice about it. To everyone else it's a tombstone like any other.
     """
     children = defaultdict(list)
     for comment in comments:
@@ -1340,7 +1346,12 @@ def build_visible_comment_tree(comments, visible_author_ids, root_id=None):
             # Recurse first: whether a tombstone survives depends on what's
             # under it once the rules above have been applied.
             comment._visible_children = build(comment.id)
-            if comment.is_deleted and not comment._visible_children:
+            theirs_and_hidden = comment.hidden_at and comment.author_id == viewer_id
+            if (
+                comment.is_deleted
+                and not comment._visible_children
+                and not theirs_and_hidden
+            ):
                 continue
             nodes.append(comment)
         return nodes
@@ -1510,7 +1521,8 @@ def _comment_counts(targets, viewer, field, visible_author_ids=None):
         )
         # ``deleted_at`` is in the field list because the tree builder reads it
         # (issue #128) — deferring it would make every tombstone cost a query.
-        .only("id", id_field, "parent_id", "author_id", "created_at", "deleted_at")
+        .only("id", id_field, "parent_id", "author_id", "created_at", "deleted_at",
+              "hidden_at")
     ):
         comments_by_target[getattr(comment, id_field)].append(comment)
 
@@ -1543,7 +1555,9 @@ def _comment_counts(targets, viewer, field, visible_author_ids=None):
     counts = {}
     for target_id in target_ids:
         tree = build_visible_comment_tree(
-            comments_by_target.get(target_id, []), visible_author_ids
+            comments_by_target.get(target_id, []),
+            visible_author_ids,
+            viewer_id=viewer.id,
         )
         total, new = walk(tree, last_seen.get(target_id))
         counts[target_id] = {"total": total, "new": new}
@@ -1626,7 +1640,13 @@ def media_auth(request):
     Relies on the default auth (JWT-in-cookie) + ``IsAuthenticated`` permission;
     ``get_user`` in SimpleJWT already rejects an inactive user's token, so no
     extra active-check is needed here. It's a safe GET, so no CSRF applies.
+
+    Nobody may load what's under ``kept/`` (see ``hiding``). Caddy says which file
+    was asked for in ``X-Forwarded-Uri``.
     """
+    asked_for = unquote(urlsplit(request.headers.get("X-Forwarded-Uri", "")).path)
+    if "kept" in asked_for.lower().split("/"):
+        raise PermissionDenied()
     return Response(status=status.HTTP_204_NO_CONTENT)
 
 
@@ -1983,8 +2003,12 @@ class PostDetailView(ReactionContextMixin, generics.RetrieveUpdateDestroyAPIView
         # so a full-replace PUT has no meaning here.
         raise MethodNotAllowed("PUT")
 
+    @transaction.atomic
     def patch(self, request, *args, **kwargs):
         post = self._owned_object()
+        lock_row(post)
+        if post.hidden_at:
+            raise ValidationError({"detail": "We removed this post, so it can't be edited."})
         serializer = self.get_serializer(post, data=request.data, partial=True)
         serializer.is_valid(raise_exception=True)
         new_text = serializer.validated_data.get("text", post.text)
@@ -2664,7 +2688,9 @@ class BaseCommentsView(APIView):
         # personal posts, group posts and events. Reactions on those comments
         # prune to the very same set, so it's passed straight into the context.
         visible_author_ids = connected_ids | {request.user.id}
-        tree = build_visible_comment_tree(comments, visible_author_ids)
+        tree = build_visible_comment_tree(
+            comments, visible_author_ids, viewer_id=request.user.id
+        )
         data = CommentSerializer(
             tree,
             many=True,
@@ -2928,8 +2954,10 @@ class CommentDetailView(APIView):
             },
         ).data
 
+    @transaction.atomic
     def patch(self, request, pk):
         comment = self._owned_comment(request, pk)
+        lock_row(comment)
         if comment.is_deleted:
             # Nothing left to correct, and re-filling a tombstone would bring
             # back a comment the thread has already shown as gone (the same rule
@@ -2949,6 +2977,10 @@ class CommentDetailView(APIView):
 
     def delete(self, request, pk):
         comment = self._owned_comment(request, pk)
+        if comment.hidden_at:
+            # They've read the notice and want it gone. It stays a tombstone.
+            comment.hidden_at = None
+            comment.save(update_fields=["hidden_at"])
         if comment.is_deleted:
             # Idempotent: a retry or a double-tap on an already-deleted comment
             # is a no-op, not an error.
@@ -2957,6 +2989,7 @@ class CommentDetailView(APIView):
             # Decided on **all** replies, not the ones this viewer can see, so
             # one delete has one outcome for everybody.
             if comment.replies.exists():
+                hiding.keep_if_reported(comment)
                 comment.text = ""
                 comment.deleted_at = timezone.now()
                 comment.save(update_fields=["text", "deleted_at"])
@@ -2968,23 +3001,7 @@ class CommentDetailView(APIView):
                 # render (see notifications.md).
                 comment.reactions.all().delete()
                 comment.notifications.all().delete()
-                # 🔒 **Reports deliberately survive.** They were cleared here in
-                # an earlier draft, for symmetry with the CASCADE the hard branch
-                # gets — which would have handed a reported author a way to empty
-                # the maintainer's queue on demand: reply to your own comment,
-                # delete it, and the flag against you is gone before anyone read
-                # it. That's the evasion ``Report.message_text`` exists to close
-                # for messages, and it doesn't need a snapshot here to be wrong.
-                #
-                # A report is not a deep-link, so nothing dangles: the row is
-                # still there in the admin, and "this was reported, and then its
-                # author pulled it" is a fact worth keeping — the text is gone,
-                # but the pattern of a repeat offender is the part a single
-                # comment's wording was never going to tell you anyway.
-                #
-                # The *hard* branch still cascades its reports away, matching a
-                # deleted post since #62. That asymmetry is the honest one: there
-                # the content is genuinely gone with nothing left to point at.
+                # Reports stay, here and in a hard delete. See ``Report``.
             else:
                 comment.delete()
         return Response(status=status.HTTP_204_NO_CONTENT)
@@ -4368,6 +4385,7 @@ class MessageDetailView(APIView):
     The list preview still updates, because it reads the latest message row.
     """
 
+    @transaction.atomic
     def patch(self, request, pk, message_id):
         convo, my_status = _thread_for_viewer(pk, request.user)
         # Scoped to the viewer's *visible* messages, not the whole thread — see
@@ -4378,6 +4396,7 @@ class MessageDetailView(APIView):
         )
         if message.sender_id != request.user.id:
             raise PermissionDenied("You can only edit your own messages.")
+        lock_row(message)
         if message.is_deleted:
             raise ValidationError("This message was deleted.")
         if timezone.now() - message.created_at > MESSAGE_EDIT_WINDOW:
@@ -4422,8 +4441,13 @@ class MessageDetailView(APIView):
             conversation_id=pk,
             sender=request.user,
         )
+        if message.hidden_at:
+            # As for a comment: this only dismisses the notice.
+            message.hidden_at = None
+            message.save(update_fields=["hidden_at"])
         if not message.is_deleted:
             with transaction.atomic():
+                hiding.keep_if_reported(message)
                 message.text = ""
                 message.deleted_at = timezone.now()
                 message.save(update_fields=["text", "deleted_at"])
@@ -5308,18 +5332,16 @@ class ReportCreateView(generics.CreateAPIView):
         # Idempotent: already flagged this item? Return that report, don't stack a
         # duplicate. (The unique constraint still guards against a concurrent race
         # slipping past this check.)
+        target = post or comment or message
         existing = Report.objects.filter(
-            reporter=request.user, post=post, comment=comment, message=message
+            reporter=request.user, kind=target._meta.model_name, number=target.pk
         ).first()
         if existing is not None:
             data = self.get_serializer(existing).data
             return Response(data, status=status.HTTP_200_OK)
 
-        # The snapshot is server-written, from the row — see the docstring.
-        serializer.save(
-            reporter=request.user,
-            message_text=message.text if message is not None else "",
-        )
+        # ``Report.save`` copies the text from the row.
+        serializer.save(reporter=request.user)
         headers = self.get_success_headers(serializer.data)
         return Response(
             serializer.data, status=status.HTTP_201_CREATED, headers=headers
@@ -5327,6 +5349,29 @@ class ReportCreateView(generics.CreateAPIView):
 
 
 # --- Account deletion (Phase 7 — delete-my-data path) --------------------------
+
+
+def hand_over_groups(user):
+    """Make sure every group ``user`` alone runs has another admin.
+
+    Passes to the longest-standing member who can log in. Returns the ids of
+    groups with nobody else in them.
+    """
+    empty = []
+    for m in GroupMembership.objects.filter(user=user, status=ACTIVE):
+        others = GroupMembership.objects.filter(
+            group_id=m.group_id, status=ACTIVE
+        ).exclude(user=user)
+        if not others.exists():
+            empty.append(m.group_id)
+            continue
+        able = others.filter(user__is_active=True)
+        if m.role == ADMIN and not able.filter(role=ADMIN).exists():
+            candidates = able if able.exists() else others
+            heir = candidates.order_by("created_at", "id").first()
+            heir.role = ADMIN
+            heir.save(update_fields=["role"])
+    return empty
 
 
 def delete_account(user):
@@ -5357,28 +5402,9 @@ def delete_account(user):
     Everything runs in a transaction: either the account and all its traces go,
     or nothing does.
     """
-    my_active_memberships = list(
-        GroupMembership.objects.filter(
-            user=user, status=ACTIVE
-        ).select_related("group")
-    )
-
     with transaction.atomic():
-        groups_to_delete = []
-        for m in my_active_memberships:
-            others = GroupMembership.objects.filter(
-                group_id=m.group_id, status=ACTIVE
-            ).exclude(user=user)
-            if not others.exists():
-                # The user is this group's only active member — it dies with them.
-                groups_to_delete.append(m.group_id)
-                continue
-            # Sole admin of a group others are still in → hand the keys over to
-            # the longest-standing remaining member so the group stays governable.
-            if m.role == ADMIN and _active_admin_count(m.group_id) <= 1:
-                heir = others.order_by("created_at", "id").first()
-                heir.role = ADMIN
-                heir.save(update_fields=["role"])
+        groups_to_delete = hand_over_groups(user)
+        hiding.forget(user)
 
         # Every poll this delete is about to cascade through — the events this
         # person organised, and those of the groups dying with them — is
@@ -5392,7 +5418,7 @@ def delete_account(user):
 
         # Delete the account. Cascades: posts (+ image rows), comments, sent
         # messages, 1:1 conversations, chat participations, connections, blocks,
-        # read markers, group memberships, reports made.
+        # read markers, group memberships. Reports stay (see ``Report``).
         user.delete()
 
         # Now-memberless groups: remove them. A group can still hold posts and

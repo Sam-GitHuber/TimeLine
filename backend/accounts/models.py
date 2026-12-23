@@ -305,12 +305,18 @@ class ModerationAction(models.Model):
     class Kind(models.TextChoices):
         SUSPENDED = "suspended", "Suspended"
         REINSTATED = "reinstated", "Reinstated"
+        HIDDEN = "hidden", "Hid something"
+        RESTORED = "restored", "Put something back"
+        KEPT = "kept", "Kept a copy"
+        NOT_KEPT = "not_kept", "Stopped keeping a copy"
 
     kind = models.CharField(max_length=20, choices=Kind.choices)
     user = models.ForeignKey(
         User, on_delete=models.SET_NULL, null=True, related_name="moderation_actions"
     )
     user_number = models.PositiveBigIntegerField()
+    # Which thing of theirs, such as "post 12". Empty if it was the account.
+    about = models.CharField(max_length=60, blank=True, default="")
     # A name rather than an account: these are done with commands on the server.
     done_by = models.CharField(max_length=100)
     reason = models.TextField()

@@ -20,6 +20,8 @@ class CannotSuspend(Exception):
 
 def suspend(user, *, reason, done_by):
     """Lock the account and sign it out everywhere."""
+    from api.views import hand_over_groups  # ``api`` imports this module.
+
     with transaction.atomic():
         user = get_user_model().objects.select_for_update().get(pk=user.pk)
         if user.is_staff or user.is_superuser:
@@ -42,7 +44,8 @@ def suspend(user, *, reason, done_by):
             ignore_conflicts=True,
         )
         user.push_tokens.all().delete()
-        _record(ModerationAction.Kind.SUSPENDED, user, reason, done_by)
+        hand_over_groups(user)
+        record_action(ModerationAction.Kind.SUSPENDED, user, reason, done_by)
     return user
 
 
@@ -56,11 +59,16 @@ def reinstate(user, *, reason, done_by):
         user.suspended_at = None
         user.suspension_reason = ""
         user.save(update_fields=["is_active", "suspended_at", "suspension_reason"])
-        _record(ModerationAction.Kind.REINSTATED, user, reason, done_by)
+        record_action(ModerationAction.Kind.REINSTATED, user, reason, done_by)
     return user
 
 
-def _record(kind, user, reason, done_by):
+def record_action(kind, user, reason, done_by, *, about="", user_number=None):
     ModerationAction.objects.create(
-        kind=kind, user=user, user_number=user.pk, reason=reason, done_by=done_by
+        kind=kind,
+        user=user,
+        user_number=user_number or user.pk,
+        about=about,
+        reason=reason,
+        done_by=done_by,
     )

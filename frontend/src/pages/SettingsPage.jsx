@@ -1,3 +1,4 @@
+import RemovedSection from "../components/RemovedSection.jsx";
 import NotificationPreferencesSection from "../components/NotificationPreferencesSection.jsx";
 import PrivacySection from "../components/PrivacySection.jsx";
 import BlockedPeopleSection from "../components/BlockedPeopleSection.jsx";
@@ -14,6 +15,8 @@ export default function SettingsPage() {
       <h1 className="mb-6 font-display text-2xl font-bold -tracking-[0.02em] text-ink">
         Settings
       </h1>
+
+      <RemovedSection />
 
       <NotificationPreferencesSection />
 
