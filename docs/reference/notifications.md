@@ -1916,6 +1916,14 @@ the property the badge depends on**, so it's worth listing:
 | **Any successful fetch of an event** | `notificationsUnread` | `events/[eventId].tsx`'s `queryFn` → `mirrorEventSeen` — same |
 | **Any successful fetch of a comment tree** | `notificationsUnread` | `CommentThread.tsx`'s `queryFn` → the same two — `PostCommentsView.get` stamps seen as well as `PostCommentRead` |
 
+**Opening a thread also writes the new total straight into `unreadMessages`**,
+from `unread_total` on the `read/` answer, before the refetch it triggers. Reading
+a message and leaving is the commonest way to use a chat, and iOS may suspend the
+app before a second round trip lands, freezing the old number on the icon until
+the app is next opened. This shortens that window rather than closing it: an app
+suspended before the `read/` answer itself arrives is still corrected on the next
+foreground.
+
 **Reply from the lock screen** and the three content-fetch rows are #179's doing
 (the third of those, and the "any successful fetch" wording on all three, came
 with #318 — see the dismissal section above for why the mirror rides the request

@@ -3827,7 +3827,16 @@ class ConversationReadView(APIView):
             user=user,
             defaults={"last_read_at": timezone.now()},
         )
-        return Response({"detail": "Marked read."}, status=status.HTTP_200_OK)
+        # The new total rides on the answer so a phone can correct its icon badge
+        # at once. Fetching it separately is a second round trip, and iOS may
+        # suspend the app before that lands when someone reads and leaves.
+        return Response(
+            {
+                "detail": "Marked read.",
+                "unread_total": unread_message_total(user),
+            },
+            status=status.HTTP_200_OK,
+        )
 
     def delete(self, request, pk):
         """Mark the thread unread — for the people who use the badge as a

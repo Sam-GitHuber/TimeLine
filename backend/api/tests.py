@@ -13340,6 +13340,33 @@ class MarkConversationUnreadTests(APITestCase):
             "unread_count"
         ]
 
+    def test_marking_read_answers_with_the_new_total_across_threads(self):
+        """The phone sets its icon badge from this, so it has to be what
+        ``unread-count/`` would say: every other thread's unread, not zero."""
+        cal = make_user("unread-cal@example.com")
+        make_connection(self.ada, cal)
+        other = Conversation.objects.create(
+            kind="direct", user_a=self.ada, user_b=cal
+        )
+        for user in (self.ada, cal):
+            p = Participant.objects.create(
+                conversation=other, user=user, status="active"
+            )
+            ParticipantInterval.objects.create(
+                participant=p, started_at=other.created_at
+            )
+        Message.objects.create(conversation=self.convo, sender=self.bea, text="hi")
+        Message.objects.create(conversation=other, sender=cal, text="one")
+        Message.objects.create(conversation=other, sender=cal, text="two")
+
+        resp = self.client.post(self.url)
+
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp.data["unread_total"], 2)
+        self.assertEqual(
+            self.client.get(UNREAD_COUNT_URL).data["count"], 2
+        )
+
     def test_marks_a_read_thread_unread_again(self):
         Message.objects.create(
             conversation=self.convo, sender=self.bea, text="are you free?"

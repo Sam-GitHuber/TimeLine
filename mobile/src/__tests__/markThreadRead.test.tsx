@@ -35,17 +35,10 @@ import {
 } from '@/useMarkThreadRead';
 
 /**
- * A **focusable** `useFocusEffect`, overriding the global stub.
+ * A **drivable** `useIsFocused`: the real one needs a navigator above it.
  *
- * `jest.setup.js` replaces `useFocusEffect` with a plain `useEffect` for the
- * whole app, on the reasonable grounds that most screens are always focused
- * under test. That stub makes this suite's headline claims untestable: swap the
- * hook to a bare `useEffect` and every assertion still passes, because under it
- * the two are literally the same hook. Since focus is precisely what #355
- * changed — it is the gate on the write, and the reason a re-focused thread
- * marks itself read at all — the suite has to be able to blur.
- *
- * `jest.setup.js` says a suite may supply its own; this is that suite.
+ * Focus is the gate on the write, and the reason a re-focused thread marks
+ * itself read at all (#355), so the suite has to be able to blur.
  */
 jest.mock('expo-router', () => {
   // `require` inside the factory: it is hoisted above the imports.
@@ -53,31 +46,22 @@ jest.mock('expo-router', () => {
   const React = require('react');
   const state = {
     focused: true,
-    /** Bumped on every focus change, to re-run the effects below. */
-    generation: 0,
-    // Every mounted `useFocusEffect`'s re-render trigger. Untyped on purpose:
-    // a type parameter inside a hoisted `jest.mock` factory reads to Babel's
+    // Every mounted `useIsFocused`'s setter. Untyped on purpose: a type
+    // parameter inside a hoisted `jest.mock` factory reads to Babel's
     // out-of-scope check as a variable reference, and the suite won't load.
     subscribers: new Set(),
   };
   return {
     __focus: state,
-    useFocusEffect: (callback: () => void | (() => void)) => {
-      const [, force] = React.useState(0);
+    useIsFocused: () => {
+      const [focused, setFocused] = React.useState(state.focused);
       React.useEffect(() => {
-        state.subscribers.add(force);
+        state.subscribers.add(setFocused);
         return () => {
-          state.subscribers.delete(force);
+          state.subscribers.delete(setFocused);
         };
       }, []);
-      React.useEffect(() => {
-        // Blurred screens don't run their effect — and a dependency change
-        // while blurred re-subscribes without invoking it, which is the real
-        // hook's behaviour and the whole point of this stand-in.
-        if (!state.focused) return undefined;
-        return callback();
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-      }, [callback, state.generation]);
+      return focused;
     },
   };
 });
@@ -87,8 +71,7 @@ const focusState = (
   jest.requireMock('expo-router') as {
     __focus: {
       focused: boolean;
-      generation: number;
-      subscribers: Set<(n: number) => void>;
+      subscribers: Set<(next: boolean) => void>;
     };
   }
 ).__focus;
@@ -97,8 +80,7 @@ const focusState = (
 async function setFocused(next: boolean) {
   await act(async () => {
     focusState.focused = next;
-    focusState.generation += 1;
-    focusState.subscribers.forEach((force) => force(focusState.generation));
+    focusState.subscribers.forEach((notify) => notify(next));
     await tick();
   });
 }
@@ -212,7 +194,6 @@ describe('useMarkThreadRead', () => {
     // Focus is module state on the stub, so it has to be reset between tests
     // or a blurred screen leaks into the next one.
     focusState.focused = true;
-    focusState.generation = 0;
     listener = undefined;
     markRead.mockReset();
     markRead.mockResolvedValue({} as never);
@@ -453,6 +434,32 @@ describe('useMarkThreadRead', () => {
     const keys = invalidate.mock.calls.map((call) => call[0]?.queryKey);
     expect(keys).toContainEqual(['unreadMessages']);
     expect(keys).toContainEqual(['conversations']);
+  });
+
+  it('moves the badge to the count the server answered with', async () => {
+    // No second request in between: someone who reads and leaves can have the
+    // app suspended before a refetch lands, freezing the old number on the icon.
+    markRead.mockResolvedValue({ unread_total: 2 });
+    const view = await renderHook();
+    await settle();
+    view.client.setQueryDefaults(['unreadMessages'], { gcTime: Infinity });
+    view.client.setQueryData(['unreadMessages'], { count: 5 });
+
+    await view.update({ newest: 102 });
+    await settle();
+
+    expect(view.client.getQueryData(['unreadMessages'])).toEqual({ count: 2 });
+    view.client.clear();
+  });
+
+  it('does not seed a count into a cache that was emptied', async () => {
+    // Signing out empties the cache (#191). A read that lands after that belongs
+    // to whoever just left, and must not be waiting for the next person.
+    markRead.mockResolvedValue({ unread_total: 2 });
+    const view = await renderHook();
+    await settle();
+
+    expect(view.client.getQueryData(['unreadMessages'])).toBeUndefined();
   });
 
   it('still refreshes them when the reader has already left the thread', async () => {

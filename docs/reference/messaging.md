@@ -1325,7 +1325,9 @@ Direct and group chats share the endpoints:
     **blank** — a message must be text, a photo, or both, never neither, which
     is the rule posts have enforced since Phase 4. See
     [Photo messages](#photo-messages).
-- `POST /api/conversations/<id>/read/` — mark read up to now (clears unread);
+- `POST /api/conversations/<id>/read/` — mark read up to now (clears unread),
+  answering with `unread_total`, your new count across every thread (what
+  `unread-count/` would say), so the phone can correct its badges at once;
   `DELETE` marks it **unread** again (Phase 9b M6). See
   [Marking a thread unread](#marking-a-thread-unread).
 - `POST` / `DELETE /api/conversations/<id>/mute/` — mute / unmute **your** push
@@ -3144,6 +3146,15 @@ the thread was re-focused. The screen now passes `loaded[0]?.id` (the transcript
 is newest-first), which changes exactly when a message lands and — unlike the
 count — not when older history is paged in. The tray sweep in the same hook rides
 the same trigger.
+
+**Those triggers sit on a plain `useEffect` with `useIsFocused`, and must stay
+there.** They were on a `useCallback` inside `useFocusEffect`, and never worked in
+the shipped app: the React Compiler works out a `useCallback`'s dependencies from
+what its body uses, and dropped both as unused. A thread left open was marked read
+once and never again, so the next message stayed unread and the icon badge stayed
+up. The tests passed throughout, because Jest wasn't running the compiler; it does
+now (see
+[mobile-app.md](mobile-app.md#the-tests-run-through-the-react-compiler)).
 
 **And so did the quieter write next to it.** `setOnScreenConversation(id)` on
 focus makes the foreground handler return `shouldShowList: false` for this
