@@ -195,3 +195,7 @@ cython_debug/
 # 9b M9b merge before this line existed. Rooted at `/` so it can't shadow the
 # per-project ignores that already work.
 /node_modules/
+
+# Local working plans — kept out of this public repo. Anything a reader needs to
+# understand the code goes in docs/ instead.
+/plans/
