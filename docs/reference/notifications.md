@@ -1548,8 +1548,8 @@ the web dropdown's click-through.
 (#220 §1). Tap a push while signed out and you land on `/login` with the response
 held. Sign in, and the status flips while `/login` is *still the top screen* — so
 in one render flush `usePushTaps` navigates to the target and then AuthGate's own
-effect, seeing `signedIn && onLoginScreen`, calls `router.replace('/')` over the
-top of it. The dedupe ref is set by then, so the deep link is gone for good: you
+effect (`useAuthRedirect`), seeing `signedIn && onLoginScreen`, clears the stack
+and goes to `/` over the top of it. The dedupe ref is set by then, so the deep link is gone for good: you
 asked for Ada's thread and arrived at the feed with nothing saying why. Holding
 until the login screen has gone means the tap is acted on *after* that redirect
 instead of racing it.

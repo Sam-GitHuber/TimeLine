@@ -129,6 +129,14 @@ a mobile-only change). Merge (squash) and delete the branch.
 >   App Store Connect *validation*, after the upload, in a message that names
 >   neither number.
 
+> **⚠️ The first build with invite links needs an Apple login too.** They add the
+> **Associated Domains** capability to the app's App ID, so its provisioning
+> profile has to be regenerated. Before that build, check that
+> `https://your-timeline.net/.well-known/apple-app-site-association` returns JSON
+> and not the website's own page: iOS reads it at install, and if it's wrong links
+> simply open in Safari with no error (see
+> [connections.md](reference/connections.md#finding-people)).
+
 ```bash
 git checkout main && git pull
 cd mobile

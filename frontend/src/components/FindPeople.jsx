@@ -137,10 +137,6 @@ function MyInviteLink() {
   return (
     <section>
       <h2 className="font-display font-semibold text-ink">Your link</h2>
-      <p className="mt-1 text-sm text-ink-soft">
-        Anyone with a phone camera can scan this. They’ll see your name and can
-        ask to connect; you choose whether to approve.
-      </p>
       {!url ? (
         <p className="mt-4 text-sm text-ink-faint">
           {query.isError

@@ -67,6 +67,14 @@ TimeLine is for people you already know, so you find someone by **name** or by
   the App Store, once per tab so that coming back doesn't bounce you out again.
   The App Store can't pass the link to a new app, so the page asks people to scan
   or tap again once it's installed.
+- **In the iPhone app**, `/i/<code>` (`mobile/src/app/i/[code].tsx`) goes straight
+  to that person's profile. Opened while signed out, the link is held in memory
+  through login (`useAuthRedirect.ts`), and dropped if it was on screen when a
+  session *ended*, since the next person to sign in may be someone else.
+- **For iOS to open the app** rather than the website, the app claims the domain
+  (`ios.associatedDomains` in `app.json`) and the website has to name the app in
+  `/.well-known/apple-app-site-association`. iOS reads that file when the app is
+  installed or updated, so it must be live first.
 
 ### Endpoints & button states
 

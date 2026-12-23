@@ -51,7 +51,7 @@
  * `userId` narrows the two keys that are genuinely about one person.
  *
  * - **`['users']` / `['connections']` / `['connectionRequests']` /
- *   `['user', userId]`** — the relationship itself: the Discover and Connections
+ *   `['user', userId]`** — the relationship itself: name search and the Connections
  *   lists, the requests inbox and its badge, and the button's own state.
  * - **`['feed']` / `['userPosts', userId]` / `['groupPosts']` / `['post']` /
  *   `['comments']`** — content behind `visible_posts` and the comment prune. A

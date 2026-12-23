@@ -950,14 +950,16 @@ describe('connections (E1)', () => {
     await saveTokens({ access: 'access-1', refresh: 'refresh-1' });
   });
 
-  it('lists connections and discover with the right filter param', async () => {
+  it('lists connections, and searches for a name safely encoded', async () => {
     mockFetch.mockResolvedValue(jsonResponse({ count: 0, next: null, results: [] }));
 
     await api.listConnections();
     expect(mockFetch.mock.calls[0][0]).toBe(`${BASE}/api/users/?filter=connected`);
 
-    await api.listDiscover();
-    expect(mockFetch.mock.calls[1][0]).toBe(`${BASE}/api/users/?filter=discover`);
+    await api.searchPeople('Ada & Co');
+    expect(mockFetch.mock.calls[1][0]).toBe(
+      `${BASE}/api/users/search/?q=Ada%20%26%20Co`
+    );
   });
 
   it('connects with a POST and disconnects with a DELETE on the same URL', async () => {
