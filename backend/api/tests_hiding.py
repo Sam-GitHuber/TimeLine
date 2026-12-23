@@ -7,6 +7,7 @@ import shutil
 import tempfile
 from datetime import timedelta
 from io import StringIO
+from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
 from django.core.files.storage import default_storage
@@ -19,6 +20,7 @@ from accounts.models import ModerationAction
 from accounts.suspension import suspend
 
 from . import hiding
+from .locking import lock_row
 from .models import (
     Comment,
     Conversation,
@@ -411,3 +413,85 @@ class SuspendedAdminTests(HidingBase):
         self.assertEqual(roles[away.pk], "member")
 
 
+
+
+class AtTheSameMomentTests(HidingBase):
+    """We act on something while its owner's edit is already under way.
+
+    A refused edit rolls back, and as a test has one connection that takes our
+    action with it. So these check that the edit was refused and not saved.
+    """
+
+    def during(self, where, act):
+        """Run ``act`` just before ``where`` locks the row."""
+
+        def act_then_lock(row):
+            act()
+            lock_row(row)
+
+        return patch(f"{where}.lock_row", side_effect=act_then_lock)
+
+    def test_post(self):
+        post = self.post_with_photo()
+        client = self.as_(self.author)
+        with self.during("api.views", lambda: self.hide("post", post.pk)):
+            resp = client.patch(f"/api/posts/{post.pk}/", {"text": "New"})
+        self.assertEqual(resp.status_code, 400)
+        post.refresh_from_db()
+        self.assertEqual(post.text, "Hello")
+
+    def test_comment(self):
+        post = Post.objects.create(author=self.friend, text="Post")
+        comment = Comment.objects.create(post=post, author=self.author, text="Rude")
+        client = self.as_(self.author)
+        with self.during("api.views", lambda: self.hide("comment", comment.pk)):
+            resp = client.patch(f"/api/comments/{comment.pk}/", {"text": "New"})
+        self.assertEqual(resp.status_code, 400)
+        comment.refresh_from_db()
+        self.assertEqual(comment.text, "Rude")
+
+    def test_message(self):
+        client = self.as_(self.author)
+        opened = client.post(
+            "/api/conversations/", {"user_id": self.friend.pk}, format="json"
+        )
+        url = f"/api/conversations/{opened.data['id']}/messages/"
+        number = client.post(url, {"text": "Nasty"}).data["id"]
+        with self.during("api.views", lambda: self.hide("message", number)):
+            resp = client.patch(f"{url}{number}/", {"text": "New"})
+        self.assertEqual(resp.status_code, 400)
+        self.assertEqual(Message.objects.get(pk=number).text, "Nasty")
+
+    def test_profile(self):
+        User.objects.filter(pk=self.author.pk).update(bio="Rude")
+        client = self.as_(self.author)
+        with self.during("accounts.serializers", lambda: self.hide("bio", self.author.pk)):
+            resp = client.patch("/api/auth/user/", {"first_name": "Ann"})
+        self.assertEqual(resp.status_code, 200)
+        self.author.refresh_from_db()
+        self.assertEqual((self.author.first_name, self.author.bio), ("Ann", ""))
+
+    def test_suspension(self):
+        password = "correct-horse-42-battery"
+        changes = (
+            ("accounts.serializers", "patch", "/api/auth/user/", {"bio": "New"}),
+            (
+                "accounts.views",
+                "post",
+                "/api/auth/password/change/",
+                {
+                    "old_password": password,
+                    "new_password1": "another-Horse-77-battery",
+                    "new_password2": "another-Horse-77-battery",
+                },
+            ),
+        )
+        for number, (where, method, url, body) in enumerate(changes):
+            with self.subTest(url=url):
+                user = make_user(f"suspended{number}@example.com")
+                send = getattr(self.as_(user), method)
+                with self.during(where, lambda user=user: suspend(user, **WHY)):
+                    self.assertEqual(send(url, body).status_code, 403)
+                user.refresh_from_db()
+                self.assertEqual(user.bio, "")
+                self.assertTrue(user.check_password(password))

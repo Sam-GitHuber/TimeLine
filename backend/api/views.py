@@ -59,6 +59,7 @@ from .imaging import (
     process_image,
     save_avatar,
 )
+from .locking import lock_row
 from .models import (
     PROFILE_ACCESS_LIFETIME,
     REJECTED_REQUEST_LIFETIME,
@@ -2002,8 +2003,10 @@ class PostDetailView(ReactionContextMixin, generics.RetrieveUpdateDestroyAPIView
         # so a full-replace PUT has no meaning here.
         raise MethodNotAllowed("PUT")
 
+    @transaction.atomic
     def patch(self, request, *args, **kwargs):
         post = self._owned_object()
+        lock_row(post)
         if post.hidden_at:
             raise ValidationError({"detail": "We removed this post, so it can't be edited."})
         serializer = self.get_serializer(post, data=request.data, partial=True)
@@ -2951,8 +2954,10 @@ class CommentDetailView(APIView):
             },
         ).data
 
+    @transaction.atomic
     def patch(self, request, pk):
         comment = self._owned_comment(request, pk)
+        lock_row(comment)
         if comment.is_deleted:
             # Nothing left to correct, and re-filling a tombstone would bring
             # back a comment the thread has already shown as gone (the same rule
@@ -4380,6 +4385,7 @@ class MessageDetailView(APIView):
     The list preview still updates, because it reads the latest message row.
     """
 
+    @transaction.atomic
     def patch(self, request, pk, message_id):
         convo, my_status = _thread_for_viewer(pk, request.user)
         # Scoped to the viewer's *visible* messages, not the whole thread — see
@@ -4390,6 +4396,7 @@ class MessageDetailView(APIView):
         )
         if message.sender_id != request.user.id:
             raise PermissionDenied("You can only edit your own messages.")
+        lock_row(message)
         if message.is_deleted:
             raise ValidationError("This message was deleted.")
         if timezone.now() - message.created_at > MESSAGE_EDIT_WINDOW:
