@@ -59,6 +59,10 @@ services:
     volumes:
       # Uploaded media persists here and is shared (read-only) with Caddy.
       - media:/app/media
+    ports:
+      # The way in to the admin (deploy/open-admin.sh). Keep the 127.0.0.1: without
+      # it Docker publishes this to the internet, around Caddy's block on /admin/.
+      - "127.0.0.1:8001:8000"
     depends_on:
       db:
         condition: service_healthy

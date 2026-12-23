@@ -70,8 +70,7 @@ def _send(subject, reports):
     send_mail(
         subject,
         "\n".join(lines)
-        + "\n\nRead one with show_report, on the server. See "
-        '"Handling reports" in docs/deploy.md.\n',
+        + '\n\nTo read them, see "Handling reports" in docs/deploy.md.\n',
         None,
         [admin.email for admin in admins] or [settings.SUPPORT_EMAIL],
     )
@@ -120,8 +119,8 @@ def outcome_text(report):
     )
 
 
-def photo_files(report):
-    """Where the photos it's about are, live or kept, relative to the media folder."""
+def photos(report):
+    """``[(image, thumbnail)]`` for the photos it's about, live then kept."""
     kind = {
         Report.Kind.PERSON: ContentKind.PROFILE_PHOTO,
         Report.Kind.GROUP: ContentKind.GROUP_PHOTO,
@@ -130,10 +129,15 @@ def photo_files(report):
         return []
     kind = ContentKind(kind)
     row = hiding.MODELS[kind].objects.filter(pk=report.number).first()
-    live = [image.name for _, image, _ in hiding.photos_of(kind, row)] if row else []
+    live = [(p[1], p[2]) for p in hiding.photos_of(kind, row)] if row else []
     kept = [
-        photo.image.name
+        (photo.image, photo.thumbnail)
         for copy in KeptContent.objects.filter(kind=kind, number=report.number)
         for photo in copy.files.all()
     ]
     return live + kept
+
+
+def photo_files(report):
+    """Where those photos are, relative to the media folder."""
+    return [image.name for image, _ in photos(report)]

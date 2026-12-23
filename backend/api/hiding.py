@@ -130,6 +130,15 @@ def keep_copy(kind, row, *, reason, keep=False, hidden_at=None, leaving=False):
     return kept
 
 
+def can_hide(kind, number):
+    row = MODELS[kind].objects.filter(pk=number).first()
+    if row is None or getattr(row, "is_deleted", False) or getattr(
+        row, "hidden_at", None
+    ):
+        return False
+    return bool(_text(kind, row) or photos_of(kind, row))
+
+
 @transaction.atomic
 def hide(kind, number, *, reason, done_by, keep=False):
     row = find(kind, number, lock=True)

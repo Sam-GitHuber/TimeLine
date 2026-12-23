@@ -186,8 +186,8 @@ deliberate:
   prune above is per viewer, and it is *not* widened for admins — an album is
   the last place to make an exception to the app's single visibility rule. So a
   group admin who isn't connected to an uploader never sees that photo and has
-  no id to remove. Behind them sits the maintainer: `EventPhoto` is registered
-  in the Django admin, and deactivating an account still sweeps everything it
+  no id to remove. Behind them sits the maintainer: every
+  event photo is in the Django admin, where it can be hidden, and deactivating an account still sweeps everything it
   authored. Anyone who can see a photo can also report it to us
   ([moderation.md](moderation.md#reporting)).
 

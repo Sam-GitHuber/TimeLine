@@ -19,7 +19,7 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from django.db import DatabaseError, IntegrityError, connection, transaction
 from django.db.models import Q, QuerySet
 from django.db.utils import OperationalError
-from django.test import SimpleTestCase, override_settings
+from django.test import RequestFactory, SimpleTestCase, override_settings
 from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 from PIL import Image
@@ -2286,21 +2286,18 @@ class MessagePhotoTests(MessagingBase):
         )
         report = Report.objects.get()
 
-        rendered = ReportAdmin(Report, AdminSite()).message_photos(report)
+        rendered = ReportAdmin(Report, AdminSite()).photos(report)
         expected = base64.b64encode(thumb_bytes).decode("ascii")
         self.assertIn(f"data:image/jpeg;base64,{expected}", rendered)
         # Nothing that would send the browser back to the gated media route.
         self.assertNotIn("/media/", rendered)
         self.assertNotIn(MessageAttachment.objects.get().thumbnail.url, rendered)
 
-        # And it goes empty once the sender deletes the message, because the
-        # photo is then genuinely gone — see the field's docstring.
+        # Still there if the sender deletes it, as the report is open.
         self.client.force_authenticate(self.me)
         self.client.delete(f"{messages_url(self.convo)}{message.pk}/")
         report.refresh_from_db()
-        self.assertEqual(
-            ReportAdmin(Report, AdminSite()).message_photos(report), ""
-        )
+        self.assertIn(expected, ReportAdmin(Report, AdminSite()).photos(report))
 
 
 class MessageReactionTests(MessagingBase):
@@ -5864,20 +5861,15 @@ class AdminMessagePrivacyTests(APITestCase):
         resp = self.client.get("/admin/api/report/add/")
         self.assertEqual(resp.status_code, 403)
 
-    def test_triage_can_still_resolve_a_report(self):
-        # Locking the form down must not break the one thing it's for.
+    def test_a_report_cannot_be_edited(self):
         report = self._report()
         resp = self.client.post(
             f"/admin/api/report/{report.pk}/change/",
             {"status": Report.Status.RESOLVED, "_save": "Save"},
         )
-        self.assertEqual(resp.status_code, 302)
+        self.assertEqual(resp.status_code, 403)
         report.refresh_from_db()
-        self.assertEqual(report.status, Report.Status.RESOLVED)
-        # The reporter's words and the snapshot are not editable by the
-        # maintainer — the evidence stays as it was submitted.
-        self.assertEqual(report.reported_text, self.SECRET)
-        self.assertEqual(report.reason, "please look at this")
+        self.assertEqual(report.status, Report.Status.OPEN)
 
 
 # --- Phase 7: account deletion (delete-my-data path) --------------------------
@@ -6053,14 +6045,16 @@ class MediaFileFieldRegistryTests(SimpleTestCase):
 
         from api.media_cleanup import media_file_fields
 
+        request = RequestFactory().get("/")
+        request.user = User(is_superuser=True, is_staff=True)
         covered = media_file_fields(app_registry)
         checked = 0
         for model, model_admin in django_admin.site._registry.items():
             for name in covered.get(model, ()):
                 checked += 1
-                self.assertIn(
+                self.assertNotIn(
                     name,
-                    model_admin.get_readonly_fields(None),
+                    model_admin.get_form(request, model(pk=1)).base_fields,
                     f"{model._meta.label}.{name} is editable in the admin",
                 )
         self.assertGreater(checked, 0)  # the loop really found something
@@ -6123,47 +6117,24 @@ class DeletesOutsideTheApiSweepMediaTests(APITestCase):
         for name in names:
             self.assertFalse(storage.exists(name), f"{name} survived the delete")
 
-    def test_deleting_a_post_in_the_admin_takes_its_photos(self):
+    def test_a_posts_page_has_no_delete(self):
+        """Hiding is the way to take one down: it can be undone."""
         post, storage, names = self._post_with_photo()
-        for name in names:
-            self.assertTrue(storage.exists(name), f"{name} missing before delete")
-
         self.client.force_login(self.staff)
-        with self.captureOnCommitCallbacks(execute=True):
-            resp = self.client.post(
-                f"/admin/api/post/{post.pk}/delete/", {"post": "yes"}
-            )
-
-        self.assertEqual(resp.status_code, 302)
-        self.assertFalse(Post.objects.filter(pk=post.pk).exists())
-        self.assertSwept(storage, names)
-
-    def test_the_admins_bulk_delete_action_takes_them_too(self):
-        """"Delete selected" is a different code path from the single delete
-        (``delete_queryset``, not ``delete_model``) — and the one a maintainer
-        clearing a backlog of reports actually reaches for."""
-        post, storage, names = self._post_with_photo()
-
-        self.client.force_login(self.staff)
-        with self.captureOnCommitCallbacks(execute=True):
-            resp = self.client.post(
-                "/admin/api/post/",
-                {
-                    "action": "delete_selected",
-                    "_selected_action": [str(post.pk)],
-                    "post": "yes",
-                    "index": "0",
-                },
-            )
-
-        self.assertEqual(resp.status_code, 302)
-        self.assertFalse(Post.objects.filter(pk=post.pk).exists())
-        self.assertSwept(storage, names)
+        resp = self.client.post(f"/admin/api/post/{post.pk}/delete/", {"post": "yes"})
+        self.assertEqual(resp.status_code, 403)
+        self.client.post(
+            "/admin/api/post/",
+            {
+                "action": "delete_selected",
+                "_selected_action": [str(post.pk)],
+                "post": "yes",
+                "index": "0",
+            },
+        )
+        self.assertTrue(Post.objects.filter(pk=post.pk).exists())
 
     def test_removing_one_photo_from_a_post_takes_its_file(self):
-        """``PostImageInline`` exists so the maintainer can take down a single
-        image without the post — the deliberately narrowest takedown there is,
-        and the one whose file was most obviously left behind."""
         post, storage, names = self._post_with_photo()
 
         with self.captureOnCommitCallbacks(execute=True):
@@ -13128,9 +13099,7 @@ class EventPhotoAdminTests(EventPhotoBase):
             200,
         )
 
-    def test_the_admin_delete_takes_the_row_and_the_files(self):
-        """A takedown that leaves the JPEG on disk isn't a takedown, and a
-        database delete never touches storage."""
+    def test_hiding_takes_the_row_and_the_files(self):
         event = self.make_event()
         photo = self.add_photo(event, self.ana, "ana.jpg")
         image_path, thumb_path = photo.image.path, photo.thumbnail.path
@@ -13138,9 +13107,11 @@ class EventPhotoAdminTests(EventPhotoBase):
 
         with self.captureOnCommitCallbacks(execute=True):
             resp = self.client.post(
-                f"/admin/api/eventphoto/{photo.pk}/delete/", {"post": "yes"}
+                f"/admin/api/eventphoto/{photo.pk}/press/",
+                {"button": "hide-event-photo", "reason": "Not theirs"},
             )
-        self.assertEqual(resp.status_code, 302)
+        # The photo's own page has gone with it.
+        self.assertRedirects(resp, "/admin/api/eventphoto/")
         self.assertFalse(EventPhoto.objects.filter(pk=photo.pk).exists())
         self.assertFalse(os.path.exists(image_path))
         self.assertFalse(os.path.exists(thumb_path))

@@ -1,60 +1,113 @@
-import base64
-
 from django.contrib import admin
-from django.utils.html import format_html_join
+from django.db.models import Case, Value, When
+from django.urls import reverse
+from django.utils.html import format_html
 
+from accounts.admin_actions import (
+    Button,
+    ButtonsMixin,
+    QuietDeleteMixin,
+    ReadOnlyMixin,
+    account_buttons,
+    account_link,
+    history,
+    lines,
+    profile_photo,
+    show_photos,
+)
+from accounts.models import User
+from accounts.suspension import CannotSuspend
+
+from . import hiding, reports
 from .models import (
     Block,
     Comment,
     Connection,
+    ContentKind,
     Conversation,
     ConversationRead,
     EventPhoto,
     EventReminder,
     Group,
     GroupMembership,
+    KeptContent,
     Notification,
     Participant,
     Post,
-    PostImage,
     PostNotificationSubscription,
     Report,
 )
-from .serializers import MESSAGE_THUMBNAIL_MAX_BYTES
 
-# Deleting anything here — a post, a group, an event photo, a whole account —
-# takes its files off storage as well as its rows, because the sweep hangs off a
-# ``post_delete`` receiver rather than off each call site (``api/media_cleanup``).
-# That matters most on *this* page: the admin is the documented takedown path,
-# and a takedown that leaves the JPEG fetchable at its old URL isn't one.
+# Posts, comments and event photos can't be edited or deleted here. The buttons hide
+# them instead, which can be undone, tells the author and keeps a record.
 
 # NOTE: ``Message`` is deliberately **not** imported or registered here, and
 # neither is ``MessageAttachment`` — a browsable list of chat photos is the same
 # window M0 closed, with pictures in it. There is no admin route to message
 # content except a ``Report``'s snapshot (text) and the thumbnails of the exact
-# message that was reported (``ReportAdmin.message_photos``) — see
+# message that was reported (``ReportAdmin.photos``) — see
 # ``ConversationAdmin``. Don't add one.
 
 
-class PostImageInline(admin.TabularInline):
-    """Show a post's photos on the post admin page so the maintainer can
-    moderate/delete individual images (they're read-only here — uploads always
-    go through the validated API path, never the admin)."""
+def content_buttons(kind, number):
+    """What can be done to one thing: hide it, put it back, or keep a copy."""
+    kind = ContentKind(kind)
+    what = f"the {kind.label.lower()}"
+    copies = KeptContent.objects.filter(kind=kind, number=number)
+    can_hide = hiding.can_hide(kind, number)
+    found = []
+    if can_hide:
+        found.append(
+            Button(
+                f"hide-{kind}", f"Hide {what}",
+                lambda **why: hiding.hide(kind, number, **why),
+            )
+        )
+    if copies.filter(hidden_at__isnull=False).exists():
+        found.append(
+            Button(
+                f"restore-{kind}", f"Put {what} back",
+                lambda **why: hiding.restore(kind, number, **why),
+            )
+        )
+    kept = copies.filter(keep=True).exists()
+    if kept or can_hide or copies.exists():
+        found.append(
+            Button(
+                f"unkeep-{kind}" if kept else f"keep-{kind}",
+                f"Stop keeping a copy of {what}" if kept else f"Keep a copy of {what}",
+                lambda **why: hiding.set_keep(kind, number, not kept, **why),
+            )
+        )
+    return found
 
-    model = PostImage
-    extra = 0
-    fields = ("image", "thumbnail", "width", "height", "created_at")
-    readonly_fields = fields
-    can_delete = True
+
+class ContentAdmin(ButtonsMixin, ReadOnlyMixin, admin.ModelAdmin):
+    """One kind of thing a member shares, to look at and to hide."""
+
+    kind = None
+    problems = (hiding.CannotHide,)
+
+    def buttons(self, obj):
+        return content_buttons(self.kind, obj.pk)
+
+    @admin.display(description="Text")
+    def short_text(self, obj):
+        return obj.text[:60] + ("…" if len(obj.text) > 60 else "")
+
+    @admin.display(description="Photos")
+    def photos(self, obj):
+        found = hiding.photos_of(self.kind, obj)
+        return show_photos(thumbnail for _, _, thumbnail in found) or "None"
 
 
 @admin.register(Post)
-class PostAdmin(admin.ModelAdmin):
-    """Lets the maintainer read/moderate/delete posts from the admin."""
-
+class PostAdmin(ContentAdmin):
+    kind = ContentKind.POST
     list_display = ("id", "author", "short_text", "image_count", "created_at")
     list_select_related = ("author",)
-    inlines = (PostImageInline,)
+    fields = ("author", "group", "text", "photos", "hidden_at", "created_at")
+    readonly_fields = fields
     search_fields = (
         "text",
         "author__email",
@@ -63,10 +116,6 @@ class PostAdmin(admin.ModelAdmin):
     )
     list_filter = ("created_at",)
     ordering = ("-created_at",)
-
-    @admin.display(description="text")
-    def short_text(self, obj):
-        return obj.text[:60] + ("…" if len(obj.text) > 60 else "")
 
     @admin.display(description="photos")
     def image_count(self, obj):
@@ -100,18 +149,13 @@ class PostNotificationSubscriptionAdmin(admin.ModelAdmin):
 
 
 @admin.register(Comment)
-class CommentAdmin(admin.ModelAdmin):
-    """Lets the maintainer read/moderate/delete comments from the admin."""
-
+class CommentAdmin(ContentAdmin):
+    kind = ContentKind.COMMENT
     list_display = ("id", "author", "post", "parent", "short_text", "created_at")
     list_select_related = ("author", "post", "parent")
     search_fields = ("text", "author__email")
     list_filter = ("created_at",)
     ordering = ("-created_at",)
-
-    @admin.display(description="text")
-    def short_text(self, obj):
-        return obj.text[:60] + ("…" if len(obj.text) > 60 else "")
 
 
 class ParticipantInline(admin.TabularInline):
@@ -132,7 +176,7 @@ class ParticipantInline(admin.TabularInline):
 
 
 @admin.register(Conversation)
-class ConversationAdmin(admin.ModelAdmin):
+class ConversationAdmin(ReadOnlyMixin, admin.ModelAdmin):
     """Conversation **metadata only** — who's in a thread and when it was
     active. Deliberately no message text (Phase 9b M0).
 
@@ -223,7 +267,7 @@ class GroupMembershipInline(admin.TabularInline):
 
 
 @admin.register(Group)
-class GroupAdmin(admin.ModelAdmin):
+class GroupAdmin(QuietDeleteMixin, admin.ModelAdmin):
     """Lets the maintainer read/moderate/delete groups from the admin."""
 
     list_display = ("id", "name", "creator", "member_count", "created_at")
@@ -231,13 +275,9 @@ class GroupAdmin(admin.ModelAdmin):
     search_fields = ("name", "creator__email")
     ordering = ("name",)
     inlines = (GroupMembershipInline,)
-    # 🔒 Read-only for the same two reasons as ``UserAdmin``'s: the file
-    # widget's "Clear" checkbox blanks the column without deleting a row, so
-    # nothing sweeps the file and it stays fetchable at its URL; and an upload
-    # here would bypass ``imaging.process_avatar``, storing an unvalidated file
-    # with its EXIF/GPS intact. Group avatars are set by an admin through the
-    # API (``PATCH /api/groups/<id>/``), which does both properly.
-    readonly_fields = ("avatar", "avatar_thumb")
+    # Read-only for the reasons in ``UserAdmin``.
+    exclude = ("avatar", "avatar_thumb")
+    readonly_fields = (profile_photo,)
 
     @admin.display(description="members")
     def member_count(self, obj):
@@ -254,29 +294,16 @@ class GroupMembershipAdmin(admin.ModelAdmin):
 
 
 @admin.register(EventPhoto)
-class EventPhotoAdmin(admin.ModelAdmin):
-    """Every photo in every event album — the maintainer's takedown lever for
-    the one content type nobody in the app can see all of (Phase 8b).
+class EventPhotoAdmin(ContentAdmin):
+    """Every photo in every event album.
 
-    **Why this had to exist.** An event's album prunes per viewer on the
-    *uploader*, and that prune is deliberately **not** widened for the group's
-    admins: an organiser or group admin can remove only what they can see, like
-    everyone else, because widening it would make the album the first place in
-    TimeLine that shows you content from someone you never connected with. The
-    consequence is that a photo whose uploader is connected to nobody with
-    moderation powers has no in-app route to removal at all. That's fine — the
-    same is already true of a post from someone you aren't connected to — but
-    only because the maintainer's route reaches everything, and until this class
-    existed it didn't reach here. Do **not** answer this by loosening the query
-    instead; the decision is recorded in ``docs/reference/events.md``.
-
-    Read-only, and no add form. Uploads always go through the validated API
-    pipeline (``process_image`` strips EXIF/GPS and re-encodes), never the
-    admin, so the only verb this page needs is delete. The FKs are readonly for
-    ReportAdmin's reason too: an editable one renders a ``<select>`` of every
-    row in the target table.
+    An album shows each person only photos from people they're connected to, group
+    admins included, so nobody in the app may be able to remove one. That's
+    deliberate (``docs/reference/events.md``) and works only because this page
+    reaches them all. Don't answer it by loosening the album.
     """
 
+    kind = ContentKind.EVENT_PHOTO
     list_display = ("id", "event", "uploader", "width", "height", "created_at")
     list_select_related = ("event", "uploader")
     list_filter = ("created_at",)
@@ -287,18 +314,8 @@ class EventPhotoAdmin(admin.ModelAdmin):
         "uploader__last_name",
     )
     ordering = ("-created_at",)
-    fields = ("event", "uploader", "image", "thumbnail", "width", "height",
-              "created_at")
+    fields = ("event", "uploader", "photos", "created_at")
     readonly_fields = fields
-
-    def has_add_permission(self, request):
-        return False
-
-    # No ``delete_model``/``delete_queryset`` override for the file sweep: this
-    # class used to carry one, and it was the only admin page that did — which
-    # was exactly the problem (issue #222). The sweep now hangs off
-    # ``post_delete``, so it covers the single delete, the bulk action, and the
-    # cascades from deleting an event or a group, without any page opting in.
 
 
 @admin.register(EventReminder)
@@ -325,150 +342,173 @@ class EventReminderAdmin(admin.ModelAdmin):
 
 
 @admin.register(Report)
-class ReportAdmin(admin.ModelAdmin):
-    """The maintainer's moderation queue (Phase 7 takedown path).
+class ReportAdmin(ButtonsMixin, ReadOnlyMixin, admin.ModelAdmin):
+    """Reports, open and urgent ones first, with what can be done about each.
 
-    Filter to ``open`` reports, open the flagged post/comment (both are
-    moderatable in their own admin), delete the content if warranted, then set
-    the report's status to ``resolved``/``dismissed`` here to clear the queue.
+    **For a reported message this is the only place its text appears**, and it's the
+    copy made when it was reported. There's no way from here to the rest of the
+    conversation, on purpose.
 
-    **For a reported message this page is the only place its text appears**
-    (Phase 9b M0 removed the conversation message inline). It's the snapshot
-    taken at report time, not a live read of the row — so a sender soft-deleting
-    the message afterwards doesn't empty the report, and nothing here can be used
-    to walk into the rest of the thread. There's no ``Message`` admin to click
-    through to, by design: acting on a message report means acting on the *person*
-    (block/deactivate) or deleting the message via the API as a participant.
-
-    The snapshot is only on the detail page, never the changelist — the queue
-    shouldn't put private text on screen while you're triaging statuses.
-
-    **Triage-only: no add form, and ``status`` is the only editable field.** That
-    isn't tidiness, it's the fix for a hole this class walked straight into. A
-    report's ``message`` is a ForeignKey, so leaving it editable makes Django
-    render a ``<select>`` of **every message in the database**, each labelled by
-    ``Message.__str__`` — which is a 40-character preview of the text. That is
-    strictly worse than the ``MessageInline`` we removed: one thread became every
-    thread. The targets are therefore shown through ``target`` (a bare
-    ``"message #12"``), and the reported text appears exactly once per page, as
-    the snapshot. Nobody hand-writes a report anyway — members raise them through
-    the API.
-
-    The same trap applies to any FK added here later. If you add one, make it
-    readonly and render it by id.
+    Nothing is editable, and that matters for more than tidiness. An editable link to
+    a message would draw a menu of every message in the database, with a preview of
+    each. Anything added here must be read-only and shown by number.
     """
 
-    list_display = (
-        "id",
-        "status",
-        "reporter",
-        "target",
-        "short_reason",
-        "created_at",
-    )
-    list_select_related = ("reporter", "post", "comment", "message")
-    list_filter = ("status", "created_at")
-    # Deliberately not ``reported_text``: searching it would turn the queue into a
-    # keyword search over reported private messages.
+    problems = (hiding.CannotHide, CannotSuspend, reports.CannotClose)
+    # The list has no text from the report: it might be private.
+    list_display = ("id", "urgent", "status", "target", "category_name", "created_at")
+    list_filter = ("status", "category", "kind", "created_at")
+    # Nor can what was reported be searched, for the same reason.
     search_fields = ("reason", "reporter__email")
-    ordering = ("-created_at",)
-    list_editable = ("status",)
-    # No raw ``post``/``comment``/``message`` FKs on the form — see the docstring.
     fields = (
-        "target",
-        "reporter",
-        "category",
-        "reason",
-        "reported_text",
-        "message_photos",
         "status",
+        "urgent",
+        "category_name",
         "created_at",
-    )
-    readonly_fields = (
+        "made_by",
+        "they_wrote",
         "target",
-        "reporter",
-        "category",
-        "reason",
         "reported_text",
-        "message_photos",
-        "created_at",
+        "photos",
+        "whose",
+        "other_reports",
+        "before",
+        "closed_at",
+        "closed_by",
+        "closing_note",
     )
+    readonly_fields = fields
 
-    def has_add_permission(self, request):
-        return False
+    def get_ordering(self, request):
+        def first(**match):
+            return Case(When(**match, then=Value(0)), default=Value(1)).asc()
 
-    @admin.display(description="target")
+        return [
+            first(status=Report.Status.OPEN),
+            first(category__in=Report.URGENT),
+            "created_at",
+        ]
+
+    def buttons(self, obj):
+        found = []
+        if obj.kind == Report.Kind.PERSON:
+            found += content_buttons(ContentKind.PROFILE_PHOTO, obj.number)
+            found += content_buttons(ContentKind.BIO, obj.number)
+        elif obj.kind in ContentKind.values:
+            found += content_buttons(obj.kind, obj.number)
+        if obj.reported_user_number:
+            found += account_buttons(
+                User.objects.filter(pk=obj.reported_user_number).first()
+            )
+        if obj.is_open:
+            for name, label, acted in (
+                ("close-acted", "Close: we took action", True),
+                ("close-no-action", "Close: no action needed", False),
+            ):
+                found.append(Button(name, label, self._closer(obj.pk, acted)))
+        return found
+
+    def _closer(self, number, acted):
+        return lambda *, reason, done_by: reports.close(
+            [number], acted=acted, note=reason, done_by=done_by
+        )
+
+    @admin.display(description="Urgent", boolean=True)
+    def urgent(self, obj):
+        return obj.is_urgent
+
+    @admin.display(description="Why")
+    def category_name(self, obj):
+        return obj.category_label()
+
+    @admin.display(description="What they wrote")
+    def they_wrote(self, obj):
+        return obj.reason or "Nothing"
+
+    @admin.display(description="About")
     def target(self, obj):
         return obj.target_label()
 
-    @admin.display(description="reported photos")
-    def message_photos(self, obj):
-        """Thumbnails of the photos on a reported message (Phase 9b M7).
+    @admin.display(description="Made by")
+    def made_by(self, obj):
+        return account_link(obj.reporter_id) if obj.reporter_id else "A deleted account"
 
-        **Why this exists.** M0's rule is that a report is the *only* window onto
-        a private message, and M7 made a message able to be nothing but a photo.
-        Without this, reporting an abusive image produced a queue entry with an
-        empty snapshot and no way to see what was flagged — which would have
-        meant photo abuse was the one thing the moderation path couldn't act on.
-        Same window, same justification as ``reported_text``: the reporter chose
-        to show the maintainer this specific message.
+    @admin.display(description="Whose it is")
+    def whose(self, obj):
+        numbers = [obj.reported_user_number] if obj.reported_user_number else []
+        return lines(account_link(n) for n in numbers or obj.group_admins)
 
-        A live read of the message, so it's empty once the message is deleted or
-        hidden. The photos are then in ``KeptContent`` (see ``api.hiding``).
-
-        Thumbnails only, at thumbnail size. Enough to judge a report, and it
-        avoids putting a full-size private photo on screen while triaging.
-
-        🔒 **The bytes are inlined as ``data:`` URIs, not linked from
-        ``/media/``, and that is not a style choice.** In production Caddy
-        ``forward_auth``s every ``/media/*`` request to ``/api/media-auth/``,
-        which runs on DRF's default authentication — the **JWT cookie**. The
-        admin authenticates with Django's *session* cookie, which that endpoint
-        does not accept, so an ``<img src="/media/…">`` here 401s and the
-        moderation queue shows broken images unless the maintainer happens to
-        also be signed into the app in the same browser. Reading the file
-        server-side sidesteps the question: nothing is fetched, so nothing has
-        to be authorised.
-
-        It's also the safer rendering. A chat attachment is never decoded by us
-        (see ``MessageAttachment``), so its bytes are unverified — and a
-        ``data:image/jpeg`` inside an ``<img>`` has no navigable URL and cannot
-        execute whatever they turn out to be. A blob that isn't an image simply
-        fails to draw.
-        """
-        message = obj.message
-        if message is None:
-            return ""
-        rows = []
-        for attachment in message.attachments.all():
-            if not attachment.thumbnail:
-                continue
-            try:
-                with attachment.thumbnail.open("rb") as handle:
-                    # Bounded by the same cap the upload was accepted under, so a
-                    # restored or hand-placed file can't inline megabytes into an
-                    # admin page. Read one byte past it to tell "at the cap" from
-                    # "over it" without holding the whole thing twice.
-                    raw = handle.read(MESSAGE_THUMBNAIL_MAX_BYTES + 1)
-            except (FileNotFoundError, OSError):
-                # The row outliving its file is a restore mismatch, not something
-                # to 500 the moderation queue over — show the rest.
-                continue
-            if len(raw) > MESSAGE_THUMBNAIL_MAX_BYTES:
-                continue
-            encoded = base64.b64encode(raw).decode("ascii")
-            rows.append((f"data:image/jpeg;base64,{encoded}",))
-        if not rows:
-            return ""
-        return format_html_join(
-            " ",
-            '<img src="{}" style="max-height:160px;border-radius:6px" />',
-            rows,
+    @admin.display(description="Other reports about them")
+    def other_reports(self, obj):
+        if not obj.reported_user_number:
+            return "None"
+        return lines(
+            format_html(
+                '<a href="{}">Report {}</a> ({})',
+                reverse("admin:api_report_change", args=[r.pk]),
+                r.pk,
+                r.get_status_display().lower(),
+            )
+            for r in Report.objects.filter(
+                reported_user_number=obj.reported_user_number
+            ).exclude(pk=obj.pk)
         )
 
-    @admin.display(description="reason")
-    def short_reason(self, obj):
-        return obj.reason[:60] + ("…" if len(obj.reason) > 60 else "")
+    @admin.display(description="What we've done before")
+    def before(self, obj):
+        return history(obj.reported_user_number) if obj.reported_user_number else "None"
+
+    @admin.display(description="Photos")
+    def photos(self, obj):
+        """Live and kept. Small ones, unless it's a profile or group photo, whose
+        small version is too small to judge."""
+        whole = obj.kind in (Report.Kind.PERSON, Report.Kind.GROUP)
+        return (
+            show_photos(
+                image if whole else thumbnail
+                for image, thumbnail in reports.photos(obj)
+            )
+            or "None"
+        )
+
+
+@admin.register(KeptContent)
+class KeptContentAdmin(ButtonsMixin, ReadOnlyMixin, admin.ModelAdmin):
+    """What we've hidden or kept a copy of."""
+
+    problems = (hiding.CannotHide,)
+    list_display = ("id", "kind", "number", "whose", "hidden_at", "keep", "created_at")
+    list_filter = ("kind", "keep")
+    fields = (
+        "kind", "number", "whose", "what", "photos", "reason", "hidden_at", "keep",
+        "created_at",
+    )
+    readonly_fields = fields
+
+    def buttons(self, obj):
+        # A group's photo is only kept while there's a report about it.
+        if obj.kind == ContentKind.GROUP_PHOTO:
+            return []
+        return content_buttons(obj.kind, obj.number)
+
+    @admin.display(description="Whose it is")
+    def whose(self, obj):
+        return account_link(obj.user_number) if obj.user_number else "Nobody"
+
+    @admin.display(description="Text")
+    def what(self, obj):
+        # A private message is only ever shown in a report of it.
+        if obj.kind == ContentKind.MESSAGE:
+            return "A private message. If it was reported, the report has it."
+        return obj.text or "None"
+
+    @admin.display(description="Photos")
+    def photos(self, obj):
+        if obj.kind == ContentKind.MESSAGE:
+            return "Not shown"
+        return show_photos(f.image if obj.kind in (
+            ContentKind.PROFILE_PHOTO, ContentKind.GROUP_PHOTO
+        ) else f.thumbnail for f in obj.files.all()) or "None"
 
 
 @admin.register(Notification)

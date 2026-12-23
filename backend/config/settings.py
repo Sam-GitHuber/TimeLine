@@ -81,6 +81,10 @@ ALLOWED_HOSTS = [
     for h in os.environ.get("DJANGO_ALLOWED_HOSTS", "localhost,127.0.0.1").split(",")
     if h.strip()
 ]
+# The private way in to the admin (deploy/open-admin.sh). Not plain "localhost", so
+# its sign-in is kept apart from a local copy of the site. Caddy only passes on
+# requests for the real domain, so nobody can use this name from outside.
+ALLOWED_HOSTS.append("admin.localhost")
 
 
 # Application definition
