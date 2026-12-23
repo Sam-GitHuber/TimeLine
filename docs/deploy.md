@@ -841,6 +841,13 @@ systemctl list-timers timeline-healthcheck.timer
 journalctl -u timeline-healthcheck.service -n 20
 ```
 
+**Disk alert.** The same script alerts when the disk is 70% full, through a
+healthchecks.io check of its own, so a disk that stays full can't hide an outage.
+Create a third check ("timeline-disk", same period and grace) and add its URL to
+`/etc/timeline/healthcheck.env` as `DISK_PING_URL=...`. Without it the warning
+only reaches the journal. At 85% the app stops accepting photos, so the alert is
+the time to free some space or enlarge the disk.
+
 To test the alerting end-to-end: `docker compose -f docker-compose.prod.yml stop
 backend`, wait for the `/fail` alert to land, then `start` it again.
 

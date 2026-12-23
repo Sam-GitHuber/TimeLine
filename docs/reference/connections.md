@@ -102,6 +102,11 @@ TimeLine is for people you already know, so you find someone by **name** or by
 - `GET /api/connection-requests/` — your inbox; `POST .../<id>/approve|reject/`,
   guarded so only the requestee can act (else 404, so requests to others aren't
   revealed).
+- **Turning a request down** (rejecting it, or removing it from their profile)
+  stops that person asking again for 90 days (`RejectedRequest`). You can still
+  ask them, which clears it. Withdrawing your own request has no such effect.
+  Sending is also limited; see
+  [accounts.md](accounts.md#usage-limits).
 - **`connection_status`** is annotated per-viewer as none / requested (you asked)
   / **incoming** (they asked you) / connected, driving the Connect / Requested /
   **Approve** / Connected button. The "Approve" state calls the same

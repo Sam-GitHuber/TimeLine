@@ -1254,10 +1254,12 @@ export default function ThreadScreen() {
     // Discard. Nothing is thrown away, and there's no alert — the failure is
     // already visible on the thing that failed, which is a better place to say
     // it than a modal you have to dismiss before you can act.
-    onError: (_error, { tempId }) =>
+    onError: (error, { tempId }) =>
       setOutbox((entries) =>
         entries.map((e) =>
-          e.tempId === tempId ? { ...e, status: 'failed' as const } : e
+          e.tempId === tempId
+            ? { ...e, status: 'failed' as const, error: serverMessage(error, null) }
+            : e
         )
       ),
   });
@@ -1340,7 +1342,9 @@ export default function ThreadScreen() {
   function retrySend(entry: Outgoing) {
     setOutbox((entries) =>
       entries.map((e) =>
-        e.tempId === entry.tempId ? { ...e, status: 'sending' as const } : e
+        e.tempId === entry.tempId
+          ? { ...e, status: 'sending' as const, error: null }
+          : e
       )
     );
     // Swallowed because the mutation's own `onError` has already put the entry

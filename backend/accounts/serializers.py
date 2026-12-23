@@ -11,11 +11,12 @@ from django.utils import timezone
 from rest_framework import serializers
 
 from api.imaging import (
+    AVATAR_FIELDS,
     absolute_media_url,
     clear_avatar,
-    process_avatar,
     save_avatar,
 )
+from api.limits import accept_avatar
 
 User = get_user_model()
 
@@ -198,7 +199,9 @@ class UserDetailsSerializer(BaseUserDetailsSerializer):
         # part (a full Pillow decode + re-encode), and a rejected upload should
         # 400 without having held a connection open for it. Matches
         # ``GroupDetailView.patch``.
-        processed = process_avatar(avatar_file) if avatar_file is not None else None
+        processed = (
+            accept_avatar(instance, avatar_file) if avatar_file is not None else None
+        )
 
         # Atomic because replacing or clearing an avatar destroys the *old*
         # files, and that sweep is deferred to the commit (issue #224).
@@ -212,9 +215,9 @@ class UserDetailsSerializer(BaseUserDetailsSerializer):
 
             if processed is not None:
                 save_avatar(instance, processed)
-                instance.save(update_fields=["avatar", "avatar_thumb"])
+                instance.save(update_fields=AVATAR_FIELDS)
             elif remove_avatar:
                 clear_avatar(instance)
-                instance.save(update_fields=["avatar", "avatar_thumb"])
+                instance.save(update_fields=AVATAR_FIELDS)
 
         return instance

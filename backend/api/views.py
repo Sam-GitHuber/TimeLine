@@ -41,7 +41,7 @@ from rest_framework.response import Response
 from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
 
-from . import notifications
+from . import limits, notifications
 from .emoji import (
     MAX_REACTIONS_PER_USER_PER_TARGET,
     InvalidEmoji,
@@ -49,18 +49,19 @@ from .emoji import (
 )
 from .ics import event_ics, ics_filename
 from .imaging import (
+    AVATAR_FIELDS,
     MAX_IMAGES_PER_POST,
     MAX_PHOTOS_PER_EVENT,
     MAX_PHOTOS_PER_UPLOAD,
     POST_IMAGE_MAX_EDGE,
     POST_THUMB_EDGE,
     clear_avatar,
-    process_avatar,
     process_image,
     save_avatar,
 )
 from .models import (
     PROFILE_ACCESS_LIFETIME,
+    REJECTED_REQUEST_LIFETIME,
     Block,
     Comment,
     Connection,
@@ -90,6 +91,7 @@ from .models import (
     PostNotificationSubscription,
     ProfileAccess,
     Reaction,
+    RejectedRequest,
     Report,
 )
 from .push_preview import PushPreviewAuthentication
@@ -419,6 +421,17 @@ def remember_ended(user, other):
         | Q(requester=user, requestee=other, status=ACCEPTED)
     ).exists():
         remember_found(user, [other.pk])
+
+
+def remember_rejected(requester, requestee):
+    """``requestee`` said no, so ``requester`` can't ask again for a while."""
+    now = timezone.now()
+    RejectedRequest.objects.filter(expires_at__lte=now).delete()
+    RejectedRequest.objects.update_or_create(
+        requester=requester,
+        requestee=requestee,
+        defaults={"expires_at": now + REJECTED_REQUEST_LIFETIME},
+    )
 
 
 # Group-chat membership states (Phase 6a). Mirrors the ACCEPTED/PENDING and
@@ -1815,6 +1828,9 @@ class PostCreateView(ReactionContextMixin, generics.CreateAPIView):
             raise ValidationError(
                 {"images": f"A post can have at most {MAX_IMAGES_PER_POST} photos."}
             )
+        limits.spend(request.user, "posts")
+        if files:
+            limits.start_photos(request.user, len(files))
 
         # Process every file up front: if any is invalid we bail here (400)
         # before creating the post, so there's never an orphaned text row. Name
@@ -1834,6 +1850,8 @@ class PostCreateView(ReactionContextMixin, generics.CreateAPIView):
                 detail = exc.detail
                 msg = detail[0] if isinstance(detail, list) else detail
                 raise ValidationError({"images": f"{f.name}: {msg}"}) from exc
+        if processed:
+            limits.check_storage(request.user, sum(p["size"] for p in processed))
 
         with transaction.atomic():
             # Author comes from the session, never the request body; group is the
@@ -1841,7 +1859,10 @@ class PostCreateView(ReactionContextMixin, generics.CreateAPIView):
             post = serializer.save(author=request.user, group=group)
             for item in processed:
                 image = PostImage(
-                    post=post, width=item["width"], height=item["height"]
+                    post=post,
+                    width=item["width"],
+                    height=item["height"],
+                    size=item["size"],
                 )
                 image.image.save(
                     f"image{item['ext']}", item["image"], save=False
@@ -2282,6 +2303,18 @@ class ConnectView(APIView):
             )
         existing = self._existing(request.user, target)
         if existing is None:
+            # Only a new request counts. Answering one never does.
+            if RejectedRequest.objects.filter(
+                requester=request.user,
+                requestee=target,
+                expires_at__gt=timezone.now(),
+            ).exists():
+                raise PermissionDenied(
+                    "You've already asked to connect. "
+                    "They can still send you a request."
+                )
+            limits.check_waiting_requests(request.user)
+            limits.spend(request.user, "requests")
             try:
                 # Own savepoint so a lost race rolls back just this insert, not
                 # the whole request transaction (which ATOMIC_REQUESTS may wrap).
@@ -2289,6 +2322,10 @@ class ConnectView(APIView):
                     connection = Connection.objects.create(
                         requester=request.user, requestee=target
                     )
+                    # Asking someone you once turned down lets them ask you.
+                    RejectedRequest.objects.filter(
+                        requester=target, requestee=request.user
+                    ).delete()
             except IntegrityError:
                 # A reciprocal request landed between our read and our write;
                 # the one-row-per-pair constraint rejected this insert. Re-read
@@ -2352,6 +2389,10 @@ class ConnectView(APIView):
         now = timezone.now()
         with transaction.atomic():
             remember_ended(request.user, target)
+            if Connection.objects.filter(
+                requester=target, requestee=request.user, status=PENDING
+            ).exists():
+                remember_rejected(target, request.user)
             # Severing shared chats, deleting the row, dropping any follow that
             # rode on it, and re-promoting — in that order, for reasons that
             # live in ``end_connection``.
@@ -2525,8 +2566,10 @@ class ConnectionRequestActionView(APIView):
             )
             return Response({"detail": "Approved."}, status=status.HTTP_200_OK)
         # Turning someone down is when you're most likely to want to block them.
-        remember_ended(request.user, connection.requester)
-        connection.delete()
+        with transaction.atomic():
+            remember_ended(request.user, connection.requester)
+            remember_rejected(connection.requester, request.user)
+            connection.delete()
         return Response({"detail": "Rejected."}, status=status.HTTP_200_OK)
 
 
@@ -2691,6 +2734,7 @@ class BaseCommentsView(APIView):
             raise ValidationError(
                 {"parent": ["That comment was deleted, so you can't reply to it."]}
             )
+        limits.spend(request.user, "comments")
         comment = serializer.save(
             author=request.user, **{self.target_field: target}
         )
@@ -3933,6 +3977,14 @@ class ConversationMessagesView(generics.ListAPIView):
         )
         serializer.is_valid(raise_exception=True)
         data = serializer.validated_data
+        limits.spend(request.user, "messages")
+        files = data.get("attachments") or []
+        if files:
+            limits.start_photos(request.user, len(files))
+            limits.check_storage(
+                request.user,
+                sum(f.size for f in [*files, *data["attachment_thumbnails"]]),
+            )
         now = timezone.now()
         with transaction.atomic():
             message = Message.objects.create(
@@ -3955,7 +4007,7 @@ class ConversationMessagesView(generics.ListAPIView):
             # silently truncating to the shortest list would store a photo with
             # another photo's dimensions rather than raising.
             for file, thumbnail, width, height in zip(
-                data.get("attachments") or [],
+                files,
                 data.get("attachment_thumbnails") or [],
                 data.get("attachment_widths") or [],
                 data.get("attachment_heights") or [],
@@ -3966,6 +4018,7 @@ class ConversationMessagesView(generics.ListAPIView):
                     kind=MessageAttachment.Kind.IMAGE,
                     file=file,
                     thumbnail=thumbnail,
+                    size=file.size + thumbnail.size,
                     width=width,
                     height=height,
                 )
@@ -4618,7 +4671,10 @@ class GroupListCreateView(generics.ListCreateAPIView):
         serializer.is_valid(raise_exception=True)
 
         avatar_file = request.FILES.get("avatar")
-        processed = process_avatar(avatar_file) if avatar_file else None
+        limits.spend(request.user, "groups")
+        processed = (
+            limits.accept_avatar(request.user, avatar_file) if avatar_file else None
+        )
 
         with transaction.atomic():
             group = Group.objects.create(
@@ -4628,7 +4684,7 @@ class GroupListCreateView(generics.ListCreateAPIView):
             )
             if processed is not None:
                 save_avatar(group, processed)
-                group.save(update_fields=["avatar", "avatar_thumb"])
+                group.save(update_fields=AVATAR_FIELDS)
             # The creator is the group's first member, and its admin.
             GroupMembership.objects.create(
                 group=group, user=request.user, role=ADMIN, status=ACTIVE
@@ -4685,9 +4741,13 @@ class GroupDetailView(APIView):
         )
         # Validate/downscale before opening the transaction: it's the expensive
         # part, and a rejected upload should 400 without having started one.
-        processed = process_avatar(avatar_file) if avatar_file is not None else None
+        processed = (
+            limits.accept_avatar(request.user, avatar_file)
+            if avatar_file is not None
+            else None
+        )
         if processed is not None or remove_avatar:
-            update_fields += ["avatar", "avatar_thumb"]
+            update_fields += AVATAR_FIELDS
 
         if not update_fields:
             return Response(self._serialize(group, request))
@@ -6321,6 +6381,8 @@ class EventPhotosView(APIView):
                 }
             )
 
+        limits.start_photos(request.user, len(files))
+
         # Process every file before writing any row, as ``PostCreateView`` does:
         # one bad photo in a batch of eight fails the whole request cleanly
         # rather than half-uploading. The offending name is in the message —
@@ -6339,6 +6401,7 @@ class EventPhotosView(APIView):
                 detail = exc.detail
                 msg = detail[0] if isinstance(detail, list) else detail
                 raise ValidationError({"photos": f"{f.name}: {msg}"}) from exc
+        limits.check_storage(request.user, sum(p["size"] for p in processed))
 
         created = []
         with transaction.atomic():
@@ -6348,6 +6411,7 @@ class EventPhotosView(APIView):
                     uploader=request.user,
                     width=item["width"],
                     height=item["height"],
+                    size=item["size"],
                 )
                 photo.image.save(f"image{item['ext']}", item["image"], save=False)
                 photo.thumbnail.save(

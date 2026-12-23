@@ -403,6 +403,52 @@ REST_FRAMEWORK = {
     },
 }
 
+# --- Usage limits -------------------------------------------------------------
+# How much one account can do. Read by api/limits.py. Each has a lower number for
+# an account's first week. Guesses to tune: raise one with its environment
+# variable, e.g. DJANGO_LIMIT_POSTS or DJANGO_LIMIT_POSTS_NEW.
+
+
+def usage_limit(name, new, established, unit=1):
+    return {
+        "new": env_int(f"DJANGO_LIMIT_{name}_NEW", new) * unit,
+        "established": env_int(f"DJANGO_LIMIT_{name}", established) * unit,
+    }
+
+
+_DAY = timedelta(days=1)
+_MINUTE = timedelta(minutes=1)
+USAGE_LIMITS = {
+    "requests": {
+        **usage_limit("REQUESTS", 20, 50),
+        "per": _DAY,
+        "label": "connection requests",
+    },
+    "posts": {**usage_limit("POSTS", 20, 50), "per": _DAY, "label": "posts"},
+    # Everywhere combined: posts, chats, event albums, profile and group pictures.
+    "photos": {**usage_limit("PHOTOS", 100, 300), "per": _DAY, "label": "photos"},
+    "comments": {
+        **usage_limit("COMMENTS", 100, 500),
+        "per": _DAY,
+        "label": "comments",
+    },
+    "messages": {
+        **usage_limit("MESSAGES", 30, 60),
+        "per": _MINUTE,
+        "label": "messages",
+    },
+    "groups": {**usage_limit("GROUPS", 3, 10), "per": _DAY, "label": "new groups"},
+}
+# Connection requests waiting for an answer at once.
+WAITING_REQUESTS_LIMIT = usage_limit("WAITING_REQUESTS", 30, 100)
+# Total photos stored, set in megabytes.
+PHOTO_STORAGE_LIMIT = usage_limit("STORAGE_MB", 1024, 5 * 1024, unit=1024 * 1024)
+# Refuse photos once the disk they share with the database is this full. Off in
+# development, where it would be measuring your laptop.
+MEDIA_DISK_MAX_PERCENT = env_int(
+    "DJANGO_MEDIA_DISK_MAX_PERCENT", 100 if DEBUG else 85
+)
+
 # --- Authentication (dj-rest-auth + allauth + simplejwt) ---------------------
 # JWT delivered in an httpOnly cookie so page JavaScript can't read it: an XSS
 # bug then can't exfiltrate a login. See docs/reference/accounts.md.

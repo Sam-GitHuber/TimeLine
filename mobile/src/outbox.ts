@@ -67,6 +67,8 @@ export type Outgoing = {
    * the transcript loads and its own copy arrives.
    */
   status: 'sending' | 'failed' | 'sent';
+  /** Why it failed, in the server's words. Null when it gave none. */
+  error?: string | null;
   /**
    * A photo being sent with it (Phase 9b M7), already prepared for upload.
    *
@@ -212,6 +214,7 @@ export function asMessage(entry: Outgoing, me: Author): Message {
     id: entry.tempId,
     sender: me,
     text: entry.text,
+    outboxError: entry.error,
     is_deleted: false,
     is_edited: false,
     created_at: entry.createdAt,

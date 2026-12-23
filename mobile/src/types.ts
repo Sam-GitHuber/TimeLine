@@ -333,6 +333,8 @@ export type Message = {
   is_edited: boolean;
   created_at: string;
   edited_at: string | null;
+  /** Client-only: why an unsent message failed. See `outbox.ts`. */
+  outboxError?: string | null;
   reactions?: Reaction[];
   /**
    * What this message replies to (Phase 9b M3) — **a bare id**, never the quoted

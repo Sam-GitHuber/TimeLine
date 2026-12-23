@@ -162,6 +162,9 @@ jobs:
       - name: Test the restore preflight
         run: ./deploy/tests/test_restore_preflight.sh
 
+      - name: Test the disk alert
+        run: ./deploy/tests/test_healthcheck.sh
+
   # backend-image — builds the production backend image and proves it starts the
   # way it's supposed to. Nothing else in CI does: the image is otherwise built
   # only by release-deploy.yml, straight to GHCR, from where the box pulls it —

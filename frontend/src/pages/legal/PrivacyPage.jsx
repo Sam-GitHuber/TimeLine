@@ -87,8 +87,10 @@ export default function PrivacyPage() {
           Other members can see your name if they search for your full name or
           open the invite link or QR code you share. They don’t see your photo,
           bio or posts that way. We remember that they found you for one day, so
-          that they can open your profile and ask to connect. You can turn off
-          name search in Settings, and reset your link at any time.
+          that they can open your profile and ask to connect. If you turn down
+          a request, we remember that for 90 days, so that they can’t keep
+          asking. You can turn off name search in Settings, and reset your link
+          at any time.
         </P>
         <P>
           The operator, as administrator, can technically access data on the

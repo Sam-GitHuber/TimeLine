@@ -55,6 +55,35 @@ CURL_MAX_TIME="${CURL_MAX_TIME:-15}"
 # How long to wait when pinging healthchecks.io (never let it hang the timer).
 PING_MAX_TIME="${PING_MAX_TIME:-10}"
 
+# The disk that photos and the database share, and how full it may get before
+# alerting. DISK_PING_URL is its OWN healthchecks.io check: sharing PING_URL
+# would hold that one "down" for as long as the disk stayed full, and hide a
+# real outage. Blank = no alert, only a line in the journal.
+DISK_PATH="${DISK_PATH:-/srv/timeline}"
+DISK_ALERT_PERCENT="${DISK_ALERT_PERCENT:-70}"
+DISK_PING_URL="${DISK_PING_URL:-}"
+
+# Never fails the script: whatever the disk is doing, the site still gets probed.
+check_disk() {
+  local used url="$DISK_PING_URL"
+  used="$(df -P "$DISK_PATH" 2>/dev/null | awk 'NR == 2 { sub("%", "", $5); print $5 }')" || true
+  if [[ ! "$used" =~ ^[0-9]+$ ]]; then
+    # No ping, so the check goes overdue and alerts.
+    echo "WARN: could not read how full $DISK_PATH is" >&2
+    return 0
+  fi
+  if ((used >= DISK_ALERT_PERCENT)); then
+    echo "WARN: $DISK_PATH is ${used}% full (alert at ${DISK_ALERT_PERCENT}%)" >&2
+    url="${url%/}/fail"
+  fi
+  if [[ -n "$DISK_PING_URL" ]] &&
+    ! curl -fsS -m "$PING_MAX_TIME" "$url" >/dev/null 2>&1; then
+    echo "WARN: could not reach healthchecks.io to report disk use" >&2
+  fi
+  return 0
+}
+check_disk
+
 resolve_args=()
 if [[ -n "$RESOLVE" ]]; then
   resolve_args=(--resolve "$RESOLVE")

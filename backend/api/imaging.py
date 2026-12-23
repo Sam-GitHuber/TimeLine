@@ -256,8 +256,8 @@ def process_image(upload, *, max_edge, thumb_edge, thumb_square=False):
     """Validate and process one uploaded image.
 
     Returns a dict with ``image``/``thumbnail`` (Django ``ContentFile``s ready to
-    hand to an ``ImageField.save``), ``ext``, ``width`` and ``height`` (of the
-    downscaled original). The original is bounded to ``max_edge`` on its longest
+    hand to an ``ImageField.save``), ``ext``, ``size`` (both files, in bytes),
+    ``width`` and ``height`` (of the downscaled original). The original is bounded to ``max_edge`` on its longest
     side; the thumbnail to ``thumb_edge`` (centre-cropped square when
     ``thumb_square``, e.g. for avatars).
     """
@@ -297,16 +297,21 @@ def process_image(upload, *, max_edge, thumb_edge, thumb_square=False):
         "ext": ext,
         "width": original.width,
         "height": original.height,
+        # Bytes on disk, kept on the row so a person's total can be added up.
+        "size": image_file.size + thumb_file.size,
     }
 
 
 # --- avatars -----------------------------------------------------------------
 # One place for the avatar lifecycle, shared by user profiles (accounts) and
-# groups (api). Both models expose ``avatar`` + ``avatar_thumb`` ImageFields, so
+# groups (api). Both models expose the three ``AVATAR_FIELDS``, so
 # these operate on any such ``instance`` — the sizing, the square thumbnail, and
 # the "drop the old files so replaced avatars don't pile up on disk" rule can't
 # drift between the two. None of these call ``instance.save()``; the caller
 # persists (with the right ``update_fields``) so it composes with other updates.
+
+
+AVATAR_FIELDS = ("avatar", "avatar_thumb", "avatar_size")
 
 
 def process_avatar(upload):
@@ -351,6 +356,7 @@ def save_avatar(instance, processed):
     instance.avatar_thumb.save(
         f"thumb{processed['ext']}", processed["thumbnail"], save=False
     )
+    instance.avatar_size = processed["size"]
 
 
 def clear_avatar(instance):
@@ -359,3 +365,4 @@ def clear_avatar(instance):
     delete_files_on_commit([instance.avatar, instance.avatar_thumb])
     instance.avatar = None
     instance.avatar_thumb = None
+    instance.avatar_size = 0
