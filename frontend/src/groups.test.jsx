@@ -59,7 +59,7 @@ vi.mock("./api.js", () => ({
     getGroupEvents: vi.fn(),
     getGroupCalendar: vi.fn(),
     createGroup: vi.fn(),
-    listUsers: vi.fn(),
+    listConnections: vi.fn(),
     inviteToGroup: vi.fn(),
     removeGroupMember: vi.fn(),
     deleteGroup: vi.fn(),
@@ -665,7 +665,7 @@ describe("GroupInvitePicker", () => {
     // The people list is paginated; a connection can sort onto page 2. The
     // picker must pull every page so they're still invitable (regression: it
     // previously filtered only page 1 and reported "No connections match").
-    api.listUsers.mockResolvedValue({
+    api.listConnections.mockResolvedValue({
       results: [
         {
           id: 2,
@@ -703,7 +703,7 @@ describe("GroupInvitePicker", () => {
     // the list can end early — and a list that stopped short looks exactly like
     // a list that ended. Here that would read as "you aren't connected to them",
     // which is a wrong answer rather than a missing one.
-    api.listUsers.mockResolvedValue({
+    api.listConnections.mockResolvedValue({
       results: [
         {
           id: 2,
@@ -727,7 +727,7 @@ describe("GroupInvitePicker", () => {
 
   it("doesn't claim you have no connections when the load failed", async () => {
     // Nothing loaded at all: the empty state is the same lie in stronger terms.
-    api.listUsers.mockRejectedValue(new Error("boom"));
+    api.listConnections.mockRejectedValue(new Error("boom"));
 
     renderWithAuth(<GroupInvitePicker groupId={7} onClose={() => {}} />);
 

@@ -1,5 +1,6 @@
 import logging
 import re
+import secrets
 from collections import defaultdict
 from datetime import timedelta
 from urllib.parse import urlsplit
@@ -20,7 +21,7 @@ from django.db.models import (
     When,
     Window,
 )
-from django.db.models.functions import Coalesce, RowNumber
+from django.db.models.functions import Coalesce, Concat, RowNumber
 from django.http import HttpResponse
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
@@ -1980,6 +1981,111 @@ class UserDetailView(generics.RetrieveAPIView):
                     follower=user, followee=OuterRef("pk")
                 )
             ),
+        )
+
+
+# How many same-named people one search returns. Names aren't unique, but this
+# many matches already means the invite link is the better way to find someone.
+PEOPLE_SEARCH_MAX = 10
+
+
+def findable_people(user):
+    """Active members ``user`` could be shown when looking for someone new:
+    everyone but themselves and anyone blocked, in either direction."""
+    return (
+        User.objects.filter(is_active=True)
+        .exclude(pk=user.pk)
+        .exclude(pk__in=Block.objects.filter(blocker=user).values("blocked"))
+        .exclude(pk__in=Block.objects.filter(blocked=user).values("blocker"))
+        .annotate(connection_status=connection_status_annotation(user))
+    )
+
+
+class PeopleSearchView(APIView):
+    """Find someone by their full name: ``GET /users/search/?q=Ada Lovelace``.
+
+    For finding a person you already know, not for browsing. So it matches the
+    **whole** name (ignoring case and extra spaces) and never a fragment: a
+    prefix search would let anyone read out the membership a letter at a time.
+    A single word therefore finds nothing, and the clients ask for both names.
+
+    People who turned ``findable_by_name`` off never appear, nor does anyone on
+    either side of a block. Results carry names only (``UserListSerializer``).
+    """
+
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "people_search"
+
+    def get(self, request):
+        # NUL is valid in a query string and an error in Postgres.
+        words = request.query_params.get("q", "").replace("\x00", "").split()
+        if len(words) < 2:
+            return Response({"results": []})
+        people = (
+            findable_people(request.user)
+            .filter(findable_by_name=True)
+            .annotate(full_name=Concat("first_name", Value(" "), "last_name"))
+            .filter(full_name__iexact=" ".join(words))
+            .order_by("pk")[:PEOPLE_SEARCH_MAX]
+        )
+        return Response(
+            {
+                "results": UserListSerializer(
+                    people, many=True, context={"request": request}
+                ).data
+            }
+        )
+
+
+class InviteLinkView(APIView):
+    """Your own invite code: GET returns it (creating it the first time), POST
+    replaces it, which stops every link and QR code you've already shared.
+
+    Only the code is returned. The clients build the ``/i/<code>`` address.
+    """
+
+    def get(self, request):
+        # Filtering on NULL means two first visits at once can't each hand out a
+        # code and leave one of them dead: the second write matches no row.
+        User.objects.filter(pk=request.user.pk, invite_code=None).update(
+            invite_code=secrets.token_urlsafe(16)
+        )
+        request.user.refresh_from_db(fields=["invite_code"])
+        return Response({"code": request.user.invite_code})
+
+    def post(self, request):
+        code = secrets.token_urlsafe(16)
+        User.objects.filter(pk=request.user.pk).update(invite_code=code)
+        return Response({"code": code})
+
+
+class InviteDetailView(APIView):
+    """Who an invite link belongs to: ``GET /invites/<code>/``.
+
+    **Opening a link connects nobody.** It answers with the person's name and
+    your connection status, so you can check it's who you meant and then *ask*
+    to connect. Links get forwarded and QR codes get photographed, so the other
+    person still approves.
+
+    Members only. A wrong, reset or deactivated code and a block in either
+    direction are all the same 404. Your own link works, so you can check it.
+    """
+
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "invite_open"
+
+    def get(self, request, code):
+        if "\x00" in code:
+            raise NotFound()
+        if request.user.invite_code == code:
+            person = request.user
+            person.connection_status = "none"
+        else:
+            person = get_object_or_404(
+                findable_people(request.user), invite_code=code
+            )
+        return Response(
+            UserListSerializer(person, context={"request": request}).data
         )
 
 

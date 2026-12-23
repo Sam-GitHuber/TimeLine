@@ -42,7 +42,6 @@ vi.mock("./api.js", () => ({
     blockUser: vi.fn(),
     unblockUser: vi.fn(),
     getDisconnectImpact: vi.fn(),
-    listUsers: vi.fn(),
     listConnections: vi.fn(),
     getConnectionRequests: vi.fn(),
     approveRequest: vi.fn(),
@@ -124,7 +123,6 @@ beforeEach(() => {
   api.getDisconnectImpact.mockResolvedValue({ chats: [] });
   api.approveRequest.mockResolvedValue({});
   api.rejectRequest.mockResolvedValue({});
-  api.listUsers.mockResolvedValue(emptyPage);
   api.listConnections.mockResolvedValue(emptyPage);
   api.getConnectionRequests.mockResolvedValue({
     results: [

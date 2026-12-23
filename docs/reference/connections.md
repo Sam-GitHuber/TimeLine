@@ -41,6 +41,33 @@ A connection is stored as a **single** `Connection` row: `requester`, `requestee
   who requested whom. Plus a no-self-connection check. (Postgres-only; Postgres
   runs in dev, test, and prod.)
 
+### Finding people
+
+TimeLine is for people you already know, so you find someone by **name** or by
+**their link**, not by browsing.
+
+- **Name search**, `GET /api/users/search/?q=`. Matches a whole first and last
+  name, ignoring case, and never a fragment; at most 10 results, not paginated.
+  Leaves out anyone who turned off `User.findable_by_name` (Settings → Privacy, on
+  by default) and both sides of a block.
+- **Invite link and QR code**, `/i/<code>`. Every member has one code
+  (`User.invite_code`), made the first time they open "Find people".
+  `GET`/`POST /api/invite-link/` reads or resets your own; resetting stops the old
+  link and QR code. `GET /api/invites/<code>/` says whose it is, to members only.
+  The QR code is just the web address, so any phone camera reads it. It's drawn on
+  the device, because an online QR service would see everyone's links.
+- **Opening a link never connects anyone.** It shows a name and a Connect button,
+  and the other person still approves: links get forwarded and QR codes get
+  photographed.
+- **Until you're connected, a profile is a name only.** `UserListSerializer`
+  withholds the photo and bio. The name is what tells you it's the right person.
+  (Someone's photo does appear on their request in your inbox: they chose to
+  approach you.)
+- **Logged out**, `/i/<code>` doesn't say whose link it is. An iPhone goes on to
+  the App Store, once per tab so that coming back doesn't bounce you out again.
+  The App Store can't pass the link to a new app, so the page asks people to scan
+  or tap again once it's installed.
+
 ### Endpoints & button states
 
 - `POST /api/users/<id>/connect/` — send a pending request, **or** accept an

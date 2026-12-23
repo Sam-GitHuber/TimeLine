@@ -25,9 +25,10 @@ vi.mock("./api.js", () => ({
     createPost: vi.fn(),
     getComments: vi.fn(),
     addComment: vi.fn(),
-    listUsers: vi.fn(),
     listConnections: vi.fn(),
-    listDiscover: vi.fn(),
+    searchPeople: vi.fn(),
+    getInviteLink: vi.fn(),
+    getInvite: vi.fn(),
     getUser: vi.fn(),
     getUserPosts: vi.fn(),
     updateProfile: vi.fn(),
@@ -81,9 +82,9 @@ beforeEach(() => {
   vi.clearAllMocks();
   // Sensible empty defaults; individual tests override as needed.
   api.getFeed.mockResolvedValue(page([]));
-  api.listUsers.mockResolvedValue(page([]));
   api.listConnections.mockResolvedValue(page([]));
-  api.listDiscover.mockResolvedValue(page([]));
+  api.searchPeople.mockResolvedValue({ results: [] });
+  api.getInviteLink.mockResolvedValue({ code: "abc" });
   api.getUser.mockResolvedValue({
     id: 2,
     display_name: "Priya",
@@ -457,81 +458,14 @@ describe("People page — Connections tab (default)", () => {
   it("offers a way to find people when you have no connections", async () => {
     const user = userEvent.setup();
     api.listConnections.mockResolvedValue(page([]));
-    api.listDiscover.mockResolvedValue(
-      page([{ id: 9, display_name: "Sam", connection_status: "none" }])
-    );
-
     renderAt("/people");
 
-    // The empty state sends you to Discover.
+    // The empty state sends you to Find people.
     await user.click(await screen.findByRole("button", { name: "Find people" }));
-    expect(await screen.findByText("Sam")).toBeInTheDocument();
-    expect(screen.getByRole("tab", { name: "Discover" })).toHaveAttribute(
+    expect(screen.getByRole("tab", { name: "Find people" })).toHaveAttribute(
       "aria-selected",
       "true"
     );
-  });
-});
-
-describe("People page — Discover tab", () => {
-  it("lists other members and sends a connection request on click", async () => {
-    const user = userEvent.setup();
-    api.listDiscover.mockResolvedValue(
-      page([{ id: 2, display_name: "Priya", connection_status: "none" }])
-    );
-    api.connect.mockResolvedValue({ connection_status: "requested" });
-
-    renderAt("/people?tab=discover");
-
-    await screen.findByText("Priya");
-    await user.click(screen.getByRole("button", { name: "Connect" }));
-
-    await waitFor(() => expect(api.connect).toHaveBeenCalledWith(2));
-  });
-
-  it("shows a pending request as 'Requested'", async () => {
-    api.listDiscover.mockResolvedValue(
-      page([{ id: 3, display_name: "Tom", connection_status: "requested" }])
-    );
-
-    renderAt("/people?tab=discover");
-
-    expect(
-      await screen.findByRole("button", { name: "Requested" })
-    ).toBeInTheDocument();
-  });
-
-  it("shows an incoming request as 'Approve'", async () => {
-    api.listDiscover.mockResolvedValue(
-      page([{ id: 4, display_name: "Ada", connection_status: "incoming" }])
-    );
-
-    renderAt("/people?tab=discover");
-
-    expect(
-      await screen.findByRole("button", { name: "Approve" })
-    ).toBeInTheDocument();
-  });
-
-  it("reaches members past the first page via 'Load more'", async () => {
-    const user = userEvent.setup();
-    api.listDiscover.mockResolvedValue(
-      page(
-        [{ id: 2, display_name: "Priya", connection_status: "none" }],
-        "http://localhost:8000/api/users/?filter=discover&page=2"
-      )
-    );
-    api.getPage.mockResolvedValue(
-      page([{ id: 3, display_name: "Tom", connection_status: "none" }])
-    );
-
-    renderAt("/people?tab=discover");
-
-    await screen.findByText("Priya");
-    // Tom is on page 2 — unreachable before (the bug this fixes) and hidden now.
-    expect(screen.queryByText("Tom")).not.toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Load more" }));
-    expect(await screen.findByText("Tom")).toBeInTheDocument();
   });
 });
 
@@ -908,7 +842,7 @@ describe("Companion drawer coordination", () => {
     setViewportTooNarrowForBoth(true);
     const user = userEvent.setup();
     api.getConversations.mockResolvedValue(page([]));
-    api.listUsers.mockResolvedValue(
+    api.listConnections.mockResolvedValue(
       page([{ id: 4, display_name: "Nadia", connection_status: "connected" }])
     );
     // Never answers: the picker's create stays in flight.

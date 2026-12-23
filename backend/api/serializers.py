@@ -249,7 +249,7 @@ class UserListSerializer(serializers.ModelSerializer):
     display_name = serializers.CharField(read_only=True)
     connection_status = serializers.CharField(read_only=True)
     avatar_thumb = serializers.SerializerMethodField()
-    bio = serializers.CharField(read_only=True)
+    bio = serializers.SerializerMethodField()
     # Whether the requesting user has blocked this person. Annotated only on the
     # profile-detail queryset; defaults to False elsewhere (e.g. the people
     # list, which doesn't surface block state).
@@ -274,6 +274,23 @@ class UserListSerializer(serializers.ModelSerializer):
             "is_following",
         )
 
+    def _shows_details(self, obj):
+        """Whether the viewer may see more than this person's name.
+
+        Until you're connected, a profile is a **name only**: enough to check
+        you've found the right person, without handing their photo and bio to
+        someone they haven't accepted. Anything other than a definite
+        "connected" (or it being you) hides them, so a queryset that forgot the
+        annotation fails closed.
+        """
+        request = self.context.get("request")
+        if request is not None and obj.pk == request.user.pk:
+            return True
+        return getattr(obj, "connection_status", None) == "connected"
+
+    def get_bio(self, obj):
+        return obj.bio if self._shows_details(obj) else ""
+
     def get_is_blocked(self, obj):
         return bool(getattr(obj, "is_blocked", False))
 
@@ -281,6 +298,8 @@ class UserListSerializer(serializers.ModelSerializer):
         return bool(getattr(obj, "is_following", False))
 
     def get_avatar_thumb(self, obj):
+        if not self._shows_details(obj):
+            return None
         return absolute_media_url(obj.avatar_thumb, self.context.get("request"))
 
 

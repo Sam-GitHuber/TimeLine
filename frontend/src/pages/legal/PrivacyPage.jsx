@@ -10,7 +10,7 @@ const CONTACT = "timeline.support@icloud.com";
 
 export default function PrivacyPage() {
   return (
-    <LegalPage title="Privacy Policy" updated="15 November 2026">
+    <LegalPage title="Privacy Policy" updated="23 December 2026">
       <Section heading="Who we are">
         <P>
           TimeLine is a private social timeline operated by an
@@ -82,6 +82,12 @@ export default function PrivacyPage() {
           connections you’ve accepted and the members of any group you post into.
           It is not public, not indexed by search engines, and not shared with
           advertisers or data brokers.
+        </P>
+        <P>
+          Other members can see your name if they search for your full name or
+          open the invite link or QR code you share. They don’t see your photo,
+          bio or posts that way. You can turn off name search in Settings, and
+          reset your link at any time.
         </P>
         <P>
           The operator, as administrator, can technically access data on the

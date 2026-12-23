@@ -73,6 +73,19 @@ class User(AbstractUser):
     # and stop being told, in one switch. See ``docs/reference/messaging.md``.
     send_read_receipts = models.BooleanField(default=True)
 
+    # Whether other members can find this person by searching their full name.
+    # Off means the invite link / QR code is the only way a stranger reaches
+    # them. See docs/reference/connections.md § Finding people.
+    findable_by_name = models.BooleanField(default=True)
+
+    # The secret part of this person's invite link (``/i/<code>``, also what
+    # their QR code holds). Null until they first open the "Find people" tab, so
+    # nobody has a live link they never asked for. Holding one shows a member
+    # their *name* and a Connect button, nothing more, and it can be reset.
+    invite_code = models.CharField(
+        max_length=43, unique=True, null=True, blank=True, editable=False
+    )
+
     # When this person accepted the Terms of Service + privacy policy (Phase 7).
     # Stamped at sign-up (registration is gated on ticking the box) — a defensible
     # record of consent, which we need as a data controller under UK GDPR. Nullable

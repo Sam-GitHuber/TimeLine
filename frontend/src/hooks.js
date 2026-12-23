@@ -241,18 +241,16 @@ export function useFetchAllPages(query, enabled = true) {
 }
 
 // The viewer's accepted connections, for the "pick someone you already know"
-// pickers (new message, group invite). Pulls *every* page of the shared
-// ["users"] list — a connection can sort past the first page — then filters to
-// accepted connections, optionally narrowed by a name search. One place so the
-// two pickers can't drift on paging or the connection filter. Returns the full
+// pickers (new message, group invite). Pulls *every* page of the
+// ["connections"] list the People hub also uses, since a connection can sort
+// past the first page, optionally narrowed by a name search. One place so the
+// two pickers can't drift on paging. Returns the full
 // `connections` set (for empty-state copy) and the `filtered` subset to render.
 export function useConnections(search = "") {
-  const usersQuery = useInfiniteList(["users"], api.listUsers);
+  const usersQuery = useInfiniteList(["connections"], api.listConnections);
   useFetchAllPages(usersQuery);
 
-  const connections = usersQuery.items.filter(
-    (u) => u.connection_status === "connected"
-  );
+  const connections = usersQuery.items;
   const needle = search.trim().toLowerCase();
   const filtered = needle
     ? connections.filter((u) => u.display_name.toLowerCase().includes(needle))

@@ -180,6 +180,7 @@ class UserDetailsSerializer(BaseUserDetailsSerializer):
             "remove_avatar",
             "is_staff",
             "send_read_receipts",
+            "findable_by_name",
         )
         read_only_fields = ("pk", "email", "display_name", "is_staff")
 

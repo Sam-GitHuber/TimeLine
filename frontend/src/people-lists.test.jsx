@@ -6,9 +6,9 @@ import { renderWithAuth, unauthoredError, failRefetch } from "./test-utils.jsx";
 import { api } from "./api.js";
 
 /**
- * Issue #310, on the people hub's three lists.
+ * Issue #310, on the people hub's lists.
  *
- * All three run on `useInfiniteList`, and all three used to `return` on
+ * They run on `useInfiniteList`, and used to `return` on
  * `isError` before they looked at `items`. But `query-core`'s error action
  * writes `status`, `error` and `isInvalidated` and *never touches `data`* — so
  * the pages already loaded are still sitting in the cache when the flag goes
@@ -24,7 +24,6 @@ import { api } from "./api.js";
 vi.mock("./api.js", () => ({
   api: {
     listConnections: vi.fn(),
-    listDiscover: vi.fn(),
     getConnectionRequests: vi.fn(),
     getPage: vi.fn(),
     approveRequest: vi.fn(),
@@ -57,7 +56,6 @@ function renderPeopleAt(route) {
 beforeEach(() => {
   vi.clearAllMocks();
   api.listConnections.mockResolvedValue(empty);
-  api.listDiscover.mockResolvedValue(empty);
   api.getConnectionRequests.mockResolvedValue(empty);
   api.getDisconnectImpact.mockResolvedValue({ chats: [] });
 });
@@ -85,21 +83,6 @@ describe("the people hub keeps its rows when a fetch fails", () => {
       await screen.findByText(/Couldn't load your connections/)
     ).toBeInTheDocument();
     expect(screen.queryByText(/not connected with anyone yet/)).toBeNull();
-  });
-
-  it("Discover: the rows stay, and 'everyone already' isn't claimed on a failure", async () => {
-    api.listDiscover.mockResolvedValue(page([person(3, "Sanjay")]));
-    const { queryClient } = renderPeopleAt("/people?tab=discover");
-    await screen.findByText("Sanjay");
-
-    api.listDiscover.mockRejectedValue(unauthoredError(500));
-    await failRefetch(queryClient, ["users", "discover"]);
-
-    expect(screen.getByText("Sanjay")).toBeInTheDocument();
-    expect(screen.getByText(/Couldn't load people/)).toBeInTheDocument();
-    expect(
-      screen.queryByText(/connected with everyone here already/)
-    ).toBeNull();
   });
 
   it("Requests: the rows stay, so Approve and Reject are still reachable", async () => {

@@ -366,6 +366,11 @@ REST_FRAMEWORK = {
         # conversation ids: it 404s on a thread you're not in, and this is what
         # stops that 404 being a fast oracle.
         "push_preview": os.environ.get("DJANGO_THROTTLE_PUSH_PREVIEW", "60/min"),
+        # look someone up by name, or open an invite link (both per-user). Each
+        # answers "is there a member called / behind this?", so the limit keeps
+        # that to a person looking for people they know.
+        "people_search": os.environ.get("DJANGO_THROTTLE_PEOPLE_SEARCH", "20/min"),
+        "invite_open": os.environ.get("DJANGO_THROTTLE_INVITE_OPEN", "30/min"),
         # sign up (per-IP; the caller is anonymous). Registration creates a User
         # row and emails a verification code, so an unthrottled endpoint is both
         # an inbox-bomb aimed at whatever addresses are submitted (from our own
