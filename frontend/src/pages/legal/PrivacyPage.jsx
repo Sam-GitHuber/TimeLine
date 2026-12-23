@@ -44,6 +44,10 @@ export default function PrivacyPage() {
             these terms and this policy at sign-up.
           </li>
           <li>
+            <strong>Suspensions</strong> — if we suspend an account, we keep a
+            record of when and why.
+          </li>
+          <li>
             <strong>Technical logs</strong> — our server keeps short-lived access
             logs (such as IP address, timestamp and the request made) to keep the
             Service secure and working, and to limit repeated sign-ups and

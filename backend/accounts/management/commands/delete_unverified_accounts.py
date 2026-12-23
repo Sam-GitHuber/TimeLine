@@ -3,7 +3,8 @@
 Run daily by deploy/unverified-cleanup.timer. Without a confirmed address an
 account can't log in, so it has nothing in it. Accounts made without signing up
 (createsuperuser, seed_demo) have no EmailAddress row and are left alone, and so
-is anyone who has ever confirmed one, whether or not they're active.
+is anyone who has ever confirmed one, whether or not they're active, and anyone
+suspended.
 """
 
 from datetime import timedelta
@@ -32,6 +33,7 @@ class Command(BaseCommand):
             ~Exists(addresses.filter(verified=True)),
             date_joined__lt=timezone.now() - KEEP_FOR,
             is_staff=False,
+            suspended_at__isnull=True,
         )
         count = accounts.count()
         if dry_run:

@@ -5,7 +5,7 @@ from django.db import transaction
 from django.db.models import Exists, OuterRef
 from django.utils.translation import gettext_lazy as _
 
-from .models import User
+from .models import ModerationAction, User
 
 
 @admin.register(User)
@@ -30,7 +30,7 @@ class UserAdmin(DjangoUserAdmin):
         "is_active",
         "is_staff",
     )
-    list_filter = ("is_active", "is_staff", "is_superuser", "groups")
+    list_filter = ("is_active", "suspended_at", "is_staff", "is_superuser", "groups")
     search_fields = ("email", "first_name", "last_name")
     ordering = ("email",)
     actions = ("approve_users",)
@@ -46,7 +46,13 @@ class UserAdmin(DjangoUserAdmin):
     #
     # Avatars are changed by their owner through the API, or not at all. Same
     # rule, same reasoning as ``PostImageInline`` and ``EventPhotoAdmin``.
-    readonly_fields = ("avatar", "avatar_thumb")
+    readonly_fields = ("avatar", "avatar_thumb", "suspended_at", "suspension_reason")
+
+    def get_readonly_fields(self, request, obj=None):
+        # Suspending and reinstating go through the commands, which sign the
+        # person out and keep a record. See ``accounts.suspension``.
+        fields = super().get_readonly_fields(request, obj)
+        return (*fields, "is_active") if obj and obj.suspended_at else fields
 
     def get_queryset(self, request):
         # Annotate verification status in one query (an Exists subquery) so the
@@ -72,6 +78,8 @@ class UserAdmin(DjangoUserAdmin):
             {
                 "fields": (
                     "is_active",
+                    "suspended_at",
+                    "suspension_reason",
                     "is_staff",
                     "is_superuser",
                     "groups",
@@ -94,7 +102,7 @@ class UserAdmin(DjangoUserAdmin):
 
     @admin.action(description="Approve selected sign-ups (mark active)")
     def approve_users(self, request, queryset):
-        updated = queryset.update(is_active=True)
+        updated = queryset.filter(suspended_at__isnull=True).update(is_active=True)
         self.message_user(request, f"Approved {updated} account(s).")
 
     # Deleting a member here is the maintainer's moderation lever, and it has to
@@ -127,3 +135,20 @@ class UserAdmin(DjangoUserAdmin):
         with transaction.atomic():
             for user in queryset:
                 delete_account(user)
+
+
+@admin.register(ModerationAction)
+class ModerationActionAdmin(admin.ModelAdmin):
+    """The record of moderation, to read and not to edit."""
+
+    list_display = ("created_at", "kind", "user", "user_number", "done_by", "reason")
+    list_filter = ("kind",)
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
