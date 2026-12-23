@@ -1,6 +1,8 @@
+import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import Avatar from "../components/Avatar.jsx";
 import LoadMoreButton from "../components/LoadMoreButton.jsx";
+import { ReportModal } from "../components/ReportModal.jsx";
 import { useInfiniteList } from "../hooks.js";
 import { api } from "../api.js";
 import { serverMessage } from "../errors.js";
@@ -12,6 +14,7 @@ import { invalidateGroupMembership } from "../groupCache.js";
 // badge holds, so acting here updates the badge automatically.
 export default function GroupInvitesPage() {
   const queryClient = useQueryClient();
+  const [reporting, setReporting] = useState(null);
 
   const query = useInfiniteList(
     ["groupInvites", "list"],
@@ -99,6 +102,13 @@ export default function GroupInvitesPage() {
                 Invited by {invite.invited_by.display_name}
               </p>
             )}
+            <button
+              type="button"
+              onClick={() => setReporting(invite)}
+              className="text-sm font-medium text-ink-faint transition hover:text-red-600"
+            >
+              Report
+            </button>
           </div>
           <button
             type="button"
@@ -120,6 +130,14 @@ export default function GroupInvitesPage() {
       ))}
 
       <LoadMoreButton query={query} />
+
+      {reporting && (
+        <ReportModal
+          groupId={reporting.group.id}
+          ownerId={reporting.invited_by?.id}
+          onClose={() => setReporting(null)}
+        />
+      )}
     </div>
   );
 }

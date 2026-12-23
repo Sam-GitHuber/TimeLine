@@ -148,7 +148,7 @@ function messageActions({
       onClick: () => onDelete(message.id),
     });
   } else {
-    actions.push({ label: "Report", onClick: () => onReport(message.id) });
+    actions.push({ label: "Report", onClick: () => onReport(message) });
   }
   return actions;
 }
@@ -177,7 +177,7 @@ export default function ConversationThreadView() {
   // Whatever was half-typed when edit mode started, put back on cancel. Losing a
   // draft to a typo fix would be its own small betrayal.
   const [stashedDraft, setStashedDraft] = useState("");
-  const [reportingId, setReportingId] = useState(null);
+  const [reporting, setReporting] = useState(null);
   /**
    * The open reply strand, or null for the transcript alone (M9d).
    *
@@ -1256,7 +1256,7 @@ export default function ConversationThreadView() {
       onReply: (target) => openStrand(target),
       onEdit: startEditing,
       onDelete: (messageId) => deleteMutation.mutate(messageId),
-      onReport: (messageId) => setReportingId(messageId),
+      onReport: setReporting,
       onSelect: startSelecting,
     });
 
@@ -1331,7 +1331,7 @@ export default function ConversationThreadView() {
       onReply: (target) =>
         setStrand((open) => open && { ...open, replyToId: target.id }),
       onDelete: (messageId) => deleteMutation.mutate(messageId),
-      onReport: (messageId) => setReportingId(messageId),
+      onReport: setReporting,
     });
 
   return (
@@ -1994,10 +1994,11 @@ export default function ConversationThreadView() {
         </div>
       )}
 
-      {reportingId !== null && (
+      {reporting && (
         <ReportModal
-          messageId={reportingId}
-          onClose={() => setReportingId(null)}
+          messageId={reporting.id}
+          ownerId={reporting.sender.id}
+          onClose={() => setReporting(null)}
         />
       )}
     </>

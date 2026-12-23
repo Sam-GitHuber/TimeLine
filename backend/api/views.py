@@ -22,7 +22,7 @@ from django.db.models import (
     Window,
 )
 from django.db.models.functions import Coalesce, Concat, RowNumber
-from django.http import HttpResponse
+from django.http import Http404, HttpResponse
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from django.utils.dateparse import parse_date, parse_time
@@ -5073,7 +5073,7 @@ def _notifications_for(user):
             # builder reads the event's group to spell `/g/<gid>/events/<eid>`.
             # Without both of these a page of event-comment notifications is two
             # extra queries per row.
-            "comment__event", "comment__event__group",
+            "comment__event", "comment__event__group", "report",
         )
         .order_by("-created_at", "-id")
     )
@@ -5251,104 +5251,107 @@ def can_view_message(user, message):
     return _messages_for_viewer(convo, user).filter(pk=message.pk).exists()
 
 
-class ReportCreateView(generics.CreateAPIView):
-    """Flag a post, comment or message for the maintainer
-    (``POST /api/reports/``).
+class ReportCreateView(APIView):
+    """Report something or someone to us (``POST /api/reports/``).
 
-    Any logged-in member can raise a report; the reporter is the session user
-    (never the body). The report just records the flag — the maintainer reviews
-    it in the Django admin (where the reported post/comment is moderatable) and
-    removes the content if warranted.
+    **You can only report what you can see**, checked as everywhere else, and
+    anything else is a 404. Otherwise reporting would be a way to act on things you
+    have no connection to. For a message that means ``can_view_message``, which
+    leaves out times you weren't in the chat.
 
-    **Messages (Phase 9b M0) are the reason this endpoint matters more than it
-    used to.** The admin can no longer render a conversation's messages at all, so
-    a report is now the *only* path by which message text reaches the maintainer —
-    which is the point: they see what someone deliberately showed them. Two
-    message-specific rules:
-
-    - The report stores a **snapshot** of the text, written here from the message
-      row and never from the request body. A reporter must not be able to invent
-      what someone said, and message deletion is soft, so without a snapshot a
-      sender could blank the evidence a second after being reported.
-    - A **deleted** message can't be reported (400). There's no content left to
-      moderate, and the tombstone is all anyone can see anyway.
-
-    Two guards beyond the serializer's exactly-one/length checks:
-
-    - **You can only report content you can see.** Without this, reporting would
-      be a way to *act on* — and for a message, read back via the admin — content
-      you have no relationship to, straight through the private-by-default wall the
-      feed and comments enforce. A non-visible target gets the same 404 it gets
-      everywhere else. For a message that check is ``can_view_message``, which is
-      interval-clipped: reporting must not become a way to read history you were
-      clipped out of.
-      - **Known, accepted leak:** a *nonexistent* id 400s (DRF's FK validation)
-        while an *existing but invisible* one 404s, so the pair of status codes
-        does reveal whether an id exists. That's Phase 7 behaviour for posts and
-        comments, inherited here for messages. It leaks row existence and nothing
-        else — no content, no author, no participants — so it's not worth
-        diverging one target from the other two. Closing it means resolving all
-        three targets by hand instead of via ``ModelSerializer`` FK fields; do all
-        three together if it's ever worth doing.
-    - **One flag per (reporter, target).** A repeat/double-click returns your
-      existing report (200) instead of stacking duplicates in the queue; the
-      model's unique constraints are the race-proof backstop.
-
-    Returns 201 with the created report, or 200 with the existing one.
+    Reporting the same thing again while the first report is open adds to it rather
+    than making another. Returns 201 for a new report and 200 for that.
     """
 
-    serializer_class = ReportCreateSerializer
-
-    def create(self, request, *args, **kwargs):
-        serializer = self.get_serializer(data=request.data)
+    def post(self, request):
+        serializer = ReportCreateSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        post = serializer.validated_data.get("post")
-        comment = serializer.validated_data.get("comment")
-        message = serializer.validated_data.get("message")
+        data = serializer.validated_data
+        name = next(n for n in serializer.TARGETS if data.get(n) is not None)
+        try:
+            target = self._visible(request.user, name, data[name])
+        except (Http404, NotFound):
+            raise NotFound() from None  # Worded the same whichever it was.
+        category, reason = data.get("category", ""), data["reason"]
 
-        connected_ids = connected_user_ids(request.user)
-        if post is not None and not can_view_post(
-            request.user, post, connected_ids
-        ):
-            raise NotFound()
-        if comment is not None:
-            if not can_view_comment(request.user, comment, connected_ids):
-                raise NotFound()
-            if comment.is_deleted:
-                # Same rule as a deleted message (issue #128 gave comments a
-                # tombstone too): there's no content left to moderate, and the
-                # blank placeholder is all anyone can see.
-                raise ValidationError(
-                    "That comment was deleted, so there's nothing to report."
+        report = Report(reporter=request.user, category=category, reason=reason)
+        report.describe(target)
+        with transaction.atomic():
+            existing = (
+                Report.objects.select_for_update()
+                .filter(
+                    reporter=request.user,
+                    kind=report.kind,
+                    number=report.number,
+                    status=Report.Status.OPEN,
                 )
-        if message is not None:
-            if not can_view_message(request.user, message):
-                raise NotFound()
-            if message.is_deleted:
-                raise ValidationError(
-                    "That message was deleted, so there's nothing to report."
-                )
-
-        # Idempotent: already flagged this item? Return that report, don't stack a
-        # duplicate. (The unique constraint still guards against a concurrent race
-        # slipping past this check.)
-        target = post or comment or message
-        existing = Report.objects.filter(
-            reporter=request.user, kind=target._meta.model_name, number=target.pk
-        ).first()
-        if existing is not None:
-            data = self.get_serializer(existing).data
-            return Response(data, status=status.HTTP_200_OK)
-
-        # ``Report.save`` copies the text from the row.
-        serializer.save(reporter=request.user)
-        headers = self.get_success_headers(serializer.data)
+                .first()
+            )
+            if existing is None:
+                self._count(request.user)
+                report.save()
+            else:
+                self._add(existing, category, reason)
         return Response(
-            serializer.data, status=status.HTTP_201_CREATED, headers=headers
+            ReportCreateSerializer(existing or report).data,
+            status=status.HTTP_200_OK if existing else status.HTTP_201_CREATED,
         )
 
+    def _visible(self, user, name, target):
+        """``target`` as a row ``user`` can see, or a 404."""
+        if name == "person":
+            person = viewable_person_or_404(user, target, include_blockers=True)
+            if person == user:
+                raise ValidationError({"detail": "You can't report yourself."})
+            return person
+        if name == "event":
+            return _event_or_404(user, target)
+        if name == "event_photo":
+            photo = get_object_or_404(
+                EventPhoto.objects.select_related("uploader", "event__organiser"),
+                pk=target,
+            )
+            if not can_view_event_photo(user, photo):
+                raise NotFound()
+            return photo
+        if name == "group":
+            # Someone who's only been invited sees its name and picture.
+            return get_object_or_404(Group, pk=target, memberships__user=user)
 
-# --- Account deletion (Phase 7 — delete-my-data path) --------------------------
+        can_view = {
+            "post": can_view_post,
+            "comment": can_view_comment,
+            "message": can_view_message,
+        }[name]
+        if not can_view(user, target):
+            raise NotFound()
+        if name != "post" and target.is_deleted:
+            raise ValidationError(
+                f"That {name} was deleted, so there's nothing to report."
+            )
+        return target
+
+    def _count(self, user):
+        try:
+            limits.spend(user, "reports")
+        except limits.LimitReached as limit:
+            raise limits.LimitReached(
+                f"{limit.detail} If it can't wait, email {dj_settings.SUPPORT_EMAIL}.",
+                limit.wait,
+            ) from None
+
+    def _add(self, report, category, reason):
+        more_urgent = category in Report.URGENT and not report.is_urgent
+        new_words = reason and reason not in report.reason
+        if not (more_urgent or new_words):
+            return
+        self._count(report.reporter)
+        if more_urgent:
+            report.category = category
+            report.emailed_at = None
+        if new_words:
+            report.reason = f"{report.reason}\n\n{reason}".strip()
+        report.save(update_fields=["category", "reason", "emailed_at"])
 
 
 def hand_over_groups(user):

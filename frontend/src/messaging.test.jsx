@@ -1692,6 +1692,7 @@ describe("Messages drawer — transcript mechanics (Phase 9b M9b)", () => {
       screen.getByText(/A copy of this message is sent with your report/i)
     ).toBeInTheDocument();
 
+    await user.click(screen.getByLabelText(/bullying/i));
     await user.click(screen.getByRole("button", { name: /send report/i }));
     await waitFor(() =>
       expect(api.reportContent).toHaveBeenCalledWith(

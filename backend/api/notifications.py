@@ -161,6 +161,8 @@ _KIND_CHANNELS = {
     # what the switch was for. A friend posting is neither a request nor an
     # invite, so it gets a channel that says what it is.
     Notification.Kind.NEW_POST: "posts",
+    # Never pushed, but every kind has a channel.
+    Notification.Kind.REPORT_ANSWERED: "social",
 }
 
 # The kind a *message* push carries. It has no ``Notification`` row, so it isn't

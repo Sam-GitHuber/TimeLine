@@ -8,6 +8,7 @@ import LoadMoreButton from "../components/LoadMoreButton.jsx";
 import GroupMembersPanel from "../components/GroupMembersPanel.jsx";
 import GroupInvitePicker from "../components/GroupInvitePicker.jsx";
 import GroupActionsMenu from "../components/GroupActionsMenu.jsx";
+import { ReportModal } from "../components/ReportModal.jsx";
 import EventCard from "../components/events/EventCard.jsx";
 import MonthGrid from "../components/events/MonthGrid.jsx";
 import PlanEventForm from "../components/events/PlanEventForm.jsx";
@@ -39,6 +40,7 @@ export default function GroupPage() {
   const [showInvite, setShowInvite] = useState(false);
   const [showMembers, setShowMembers] = useState(false);
   const [planning, setPlanning] = useState(false);
+  const [reporting, setReporting] = useState(false);
   const [view, setView] = useState("agenda"); // "agenda" (the spine) | "month"
   // Set when "Start a chat" is refused because the member list never loaded —
   // see `startChat`.
@@ -348,6 +350,7 @@ export default function GroupPage() {
             onInvite={() => setShowInvite((v) => !v)}
             onMembers={() => setShowMembers((v) => !v)}
             onStartChat={startChat}
+            onReport={() => setReporting(true)}
             onLeave={confirmLeave}
             onDelete={confirmDelete}
           />
@@ -358,6 +361,10 @@ export default function GroupPage() {
           </p>
         )}
       </div>
+
+      {reporting && (
+        <ReportModal groupId={group.id} onClose={() => setReporting(false)} />
+      )}
 
       {(leave.isError || remove.isError) && (
         <p role="alert" className="px-5 py-2 text-sm text-red-600">

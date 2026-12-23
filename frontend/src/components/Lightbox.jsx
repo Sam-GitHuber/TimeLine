@@ -11,7 +11,7 @@ import { useEscapeLayer, useScrollLock } from "./modalLayer.js";
 // `caption` and `onDelete` exist for the album, where a photo has an author of
 // its own (a post's images inherit the post's) and can be taken back down by
 // the person who added it, the organiser or a group admin. A post passes
-// neither, so its viewer is unchanged.
+// neither, so its viewer is unchanged. `onReport` is for everyone else's photos.
 export default function Lightbox({
   images,
   index,
@@ -19,6 +19,7 @@ export default function Lightbox({
   onIndexChange,
   caption = null,
   onDelete = null,
+  onReport = null,
 }) {
   const count = images.length;
   const current = images[index];
@@ -44,6 +45,9 @@ export default function Lightbox({
   // reason and with no `stopPropagation`: nothing else in the app claims them.
   useEffect(() => {
     function onKey(event) {
+      // Not while they're using a dialog opened over the photo.
+      const dialog = event.target.closest?.('[role="dialog"]');
+      if (dialog && dialog !== dialogRef.current) return;
       if (event.key === "ArrowLeft" && count > 1) goPrev();
       else if (event.key === "ArrowRight" && count > 1) goNext();
     }
@@ -80,6 +84,19 @@ export default function Lightbox({
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 backdrop-blur-sm outline-none"
     >
       <div className="absolute right-3 top-3 flex items-center gap-2">
+        {onReport && (
+          <button
+            type="button"
+            onClick={(e) => {
+              stop(e);
+              onReport();
+            }}
+            aria-label="Report this photo"
+            className="flex h-10 w-10 items-center justify-center rounded-full bg-white/10 text-white transition hover:bg-white/20"
+          >
+            <Icon path="M5 21V4M5 4h13l-3 4.5 3 4.5H5" />
+          </button>
+        )}
         {onDelete && (
           <button
             type="button"

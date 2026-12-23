@@ -2,7 +2,7 @@ import { useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "../api.js";
-import { useScrollLock } from "./modalLayer.js";
+import { useEscapeLayer, useScrollLock } from "./modalLayer.js";
 
 // Disconnecting/blocking someone severs any *group* chats you only share
 // through that connection — you're dropped to pending in them until you
@@ -36,13 +36,7 @@ export default function DisconnectWarningModal({
   // Esc cancels, like every other dialog in the app — but not out from under a
   // write that's already gone to the server, which would leave you unable to
   // see how it turned out.
-  useEffect(() => {
-    function onKey(event) {
-      if (event.key === "Escape" && !busy) onCancel();
-    }
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, [onCancel, busy]);
+  useEscapeLayer(onCancel, !busy);
 
   // Lock background scroll, move focus into the dialog, restore it on close.
   // The lock is counted and shared (`modalLayer.js`) rather than saved and put

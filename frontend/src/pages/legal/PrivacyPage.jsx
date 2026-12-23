@@ -44,8 +44,9 @@ export default function PrivacyPage() {
             these terms and this policy at sign-up.
           </li>
           <li>
-            <strong>Reports and removals</strong> — if something is reported, we
-            keep a copy of it. If we remove something or suspend an account, we
+            <strong>Reports and removals</strong> — if something or someone is
+            reported, we keep a copy of what was reported, who reported it, why, and
+            what we decided. If we remove something or suspend an account, we
             keep a record of when and why, and a copy of what we removed so it can
             be put back.
           </li>

@@ -1113,24 +1113,43 @@ class ContentKind(models.TextChoices):
 
 
 class Report(models.Model):
-    """A member's report of a post, comment or message, for us to look at.
+    """A member's report of something or someone, for us to look at.
 
     **It outlives what it's about.** ``kind``, ``number``, ``reported_user_number``
     and ``reported_text`` are copied from the row when the report is made, never
     from the request, so a reporter can't put words in someone's mouth and an
     author can't empty a report by deleting the thing. If the content is deleted
     while the report is open, ``api.hiding`` keeps a copy with its photos.
+    ``describe`` does the copying.
 
     For a message this is the only way its text reaches us: the admin can't show
     a conversation. We see what someone chose to show us, and nothing around it.
     """
 
-    Kind = ContentKind
+    class Kind(models.TextChoices):
+        # The first four are spelled as in ``ContentKind``.
+        POST = "post", "Post"
+        COMMENT = "comment", "Comment"
+        MESSAGE = "message", "Message"
+        EVENT_PHOTO = "event-photo", "Event photo"
+        PERSON = "person", "Person"
+        EVENT = "event", "Event"
+        GROUP = "group", "Group"
+
+    class Category(models.TextChoices):
+        CHILD = "child", "A child at risk"
+        DANGER = "danger", "A threat or danger"
+        ABUSE = "abuse", "Bullying, harassment or hate"
+        SEXUAL = "sexual", "Sexual or violent content"
+        FAKE = "fake", "Spam, scam or fake account"
+        OTHER = "other", "Something else"
+
+    URGENT = (Category.CHILD, Category.DANGER)
 
     class Status(models.TextChoices):
         OPEN = "open", "Open"
-        RESOLVED = "resolved", "Resolved"
-        DISMISSED = "dismissed", "Dismissed"
+        RESOLVED = "resolved", "Action taken"
+        DISMISSED = "dismissed", "No action"
 
     reporter = models.ForeignKey(
         settings.AUTH_USER_MODEL,
@@ -1148,8 +1167,13 @@ class Report(models.Model):
     message = models.ForeignKey(
         "Message", on_delete=models.SET_NULL, null=True, blank=True, related_name="reports"
     )
-    kind = models.CharField(max_length=20, choices=ContentKind.choices, editable=False)
+    kind = models.CharField(max_length=20, choices=Kind.choices, editable=False)
     number = models.PositiveBigIntegerField(editable=False)
+    # Empty from versions of the app that don't ask.
+    category = models.CharField(
+        max_length=10, choices=Category.choices, blank=True, default=""
+    )
+    # Whose it is. Null for a group, which belongs to nobody in particular.
     reported_user_number = models.PositiveBigIntegerField(null=True, editable=False)
     reported_text = models.TextField(blank=True, default="")
     reason = models.TextField(blank=True, max_length=REPORT_REASON_MAX_LENGTH)
@@ -1160,13 +1184,18 @@ class Report(models.Model):
         db_index=True,
     )
     created_at = models.DateTimeField(auto_now_add=True)
+    # When we were emailed about it (``api.reports``).
+    emailed_at = models.DateTimeField(null=True, blank=True, editable=False)
+    closed_at = models.DateTimeField(null=True, blank=True, editable=False)
+    closed_by = models.CharField(max_length=100, blank=True, editable=False)
+    closing_note = models.TextField(blank=True, editable=False)
 
     class Meta:
         ordering = ["-created_at", "-id"]
         indexes = [models.Index(fields=["kind", "number"])]
         constraints = [
-            # Never two targets. None is fine: that's a report whose subject has
-            # been deleted.
+            # Never two targets. None is fine: it's been deleted, or it's one of
+            # the kinds with no link here.
             models.CheckConstraint(
                 condition=(
                     models.Q(post__isnull=True, comment__isnull=True)
@@ -1176,22 +1205,54 @@ class Report(models.Model):
                 name="report_targets_at_most_one",
             ),
             # A double-click mustn't make two. The view checks first; this covers
-            # two requests at once.
+            # two requests at once. Once it's closed they can report it again.
             models.UniqueConstraint(
                 fields=["reporter", "kind", "number"],
-                name="one_report_per_reporter_target",
+                condition=models.Q(status="open"),
+                name="one_open_report_per_reporter_target",
             ),
         ]
 
     def save(self, *args, **kwargs):
         if self._state.adding and not self.kind:
-            target = self.post or self.comment or self.message
-            self.kind = target._meta.model_name
-            self.number = target.pk
-            author = target.sender if self.message else target.author
-            self.reported_user_number = author.pk
-            self.reported_text = target.text
+            self.describe(self.post or self.comment or self.message)
         super().save(*args, **kwargs)
+
+    def describe(self, target):
+        """Copy down what this is about. ``target`` is any row we take reports of."""
+        kind, owner, text_fields = {
+            "post": (self.Kind.POST, "author_id", ["text"]),
+            "comment": (self.Kind.COMMENT, "author_id", ["text"]),
+            "message": (self.Kind.MESSAGE, "sender_id", ["text"]),
+            "eventphoto": (self.Kind.EVENT_PHOTO, "uploader_id", []),
+            "user": (self.Kind.PERSON, "pk", ["display_name", "bio"]),
+            "event": (
+                self.Kind.EVENT,
+                "organiser_id",
+                ["title", "description", "location_name", "location_url",
+                 "location_note"],
+            ),
+            "group": (self.Kind.GROUP, None, ["name", "description"]),
+        }[target._meta.model_name]
+        if kind in (self.Kind.POST, self.Kind.COMMENT, self.Kind.MESSAGE):
+            setattr(self, kind.value, target)
+        self.kind = kind
+        self.number = target.pk
+        self.reported_user_number = getattr(target, owner) if owner else None
+        self.reported_text = "\n".join(
+            filter(None, (getattr(target, field) for field in text_fields))
+        )
+
+    @property
+    def is_open(self):
+        return self.status == self.Status.OPEN
+
+    @property
+    def is_urgent(self):
+        return self.category in self.URGENT
+
+    def category_label(self):
+        return self.get_category_display() or "No reason chosen"
 
     def target_label(self):
         return f"{self.get_kind_display().lower()} #{self.number}"
@@ -1613,6 +1674,9 @@ class Notification(models.Model):
         # ``post`` FK and deep-links to the permalink, exactly like
         # ``POST_REPLY``, so it needs no new target and no new routing.
         NEW_POST = "new_post", "New post from someone you follow"
+        # From us, so there's no actor. Never sent as a push: see
+        # ``api.reports.close``.
+        REPORT_ANSWERED = "report_answered", "We looked at your report"
 
     # Kinds a user is allowed to mute in preferences. The request/invite kinds
     # are deliberately *always-on*: muting "someone wants to connect" or "you've
@@ -1696,6 +1760,11 @@ class Notification(models.Model):
     event = models.ForeignKey(
         "Event", on_delete=models.CASCADE, related_name="notifications",
         null=True, blank=True,
+    )
+    # What a ``REPORT_ANSWERED`` is worded from. Not a target: there's nowhere to go.
+    report = models.ForeignKey(
+        Report, on_delete=models.CASCADE, related_name="notifications",
+        null=True, blank=True, editable=False,
     )
 
     created_at = models.DateTimeField(auto_now_add=True, db_index=True)

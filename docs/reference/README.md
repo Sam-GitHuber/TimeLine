@@ -8,7 +8,7 @@ content was distilled into these files; the phase-by-phase history lives in git.
 | Topic | What's in it |
 |---|---|
 | [accounts.md](accounts.md) | Identity (no username), auth (JWT httpOnly cookie, CSRF), admin-approval sign-up, ToS/consent, account deletion, password change, reporting, and the security posture (rate-limiting, enumeration) |
-| [moderation.md](moderation.md) | Hiding and restoring content, what its author sees, reports that outlive what they're about, and how long copies are kept |
+| [moderation.md](moderation.md) | Reporting, hiding and restoring content, what its author and reporter are told, and how long copies are kept |
 | [feed-and-posts.md](feed-and-posts.md) | The reverse-chronological feed, posts, pagination, photos + the imaging pipeline, profiles, `/settings`, and media storage/auth-gating |
 | [connections.md](connections.md) | The symmetric **connection** graph and the connection-boundary comment pruning — the visibility predicate everything keys off |
 | [messaging.md](messaging.md) | Direct + group messaging, blocking, the clique invariant, interval-clipped history, and the polling model |

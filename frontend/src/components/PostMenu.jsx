@@ -81,7 +81,11 @@ export default function PostMenu({ postId, authorId, isRemoved = false, onEdit }
       </OverflowMenu>
 
       {reporting && (
-        <ReportModal postId={postId} onClose={() => setReporting(false)} />
+        <ReportModal
+          postId={postId}
+          ownerId={authorId}
+          onClose={() => setReporting(false)}
+        />
       )}
 
       {confirmingDelete && (

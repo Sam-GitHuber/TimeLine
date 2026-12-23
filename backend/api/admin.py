@@ -377,6 +377,7 @@ class ReportAdmin(admin.ModelAdmin):
     fields = (
         "target",
         "reporter",
+        "category",
         "reason",
         "reported_text",
         "message_photos",
@@ -386,6 +387,7 @@ class ReportAdmin(admin.ModelAdmin):
     readonly_fields = (
         "target",
         "reporter",
+        "category",
         "reason",
         "reported_text",
         "message_photos",

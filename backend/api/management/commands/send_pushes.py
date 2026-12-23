@@ -78,6 +78,7 @@ from ...notifications import (
     message_push_body,
     priority_for_kind,
 )
+from ...reports import email_new as email_new_reports
 from ...serializers import NotificationSerializer
 from ...views import badge_count_for
 
@@ -370,7 +371,7 @@ class Command(BaseCommand):
                 # outbox grew without bound while the site looked perfectly
                 # healthy. That is worse here than it was in `handle`, where the
                 # same exception at least ended the process loudly.
-                for step in (self._check_receipts, self._prune):
+                for step in (self._check_receipts, self._prune, self._email_reports):
                     try:
                         step(dry_run=False)
                     except Exception as exc:
@@ -382,6 +383,11 @@ class Command(BaseCommand):
                 drains = 0
 
             stop.wait(max(0.0, interval - (time.monotonic() - started)))
+
+    def _email_reports(self, dry_run):
+        """Not a push, but this is the one process that's always awake."""
+        if not dry_run:
+            email_new_reports()
 
     def _heartbeat(self, drains):
         """One line per maintenance tick saying the loop is alive.

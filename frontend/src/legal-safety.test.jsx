@@ -150,17 +150,16 @@ describe("Report content", () => {
     // menus' business and is covered where they are; this is the flow inside.
     renderWithAuth(<ReportModal postId={7} onClose={() => {}} />);
 
-    await user.type(
-      screen.getByPlaceholderText(/what.s the problem/i),
-      "not theirs"
-    );
+    // It has to say what kind of thing it is, so we know what to read first.
+    expect(screen.getByRole("button", { name: /send report/i })).toBeDisabled();
+    await user.click(screen.getByLabelText("Something else"));
+    await user.type(screen.getByLabelText("More details"), "not theirs");
     await user.click(screen.getByRole("button", { name: /send report/i }));
 
     await waitFor(() =>
       expect(api.reportContent).toHaveBeenCalledWith({
         postId: 7,
-        commentId: undefined,
-        messageId: undefined,
+        category: "other",
         reason: "not theirs",
       })
     );
@@ -181,6 +180,7 @@ describe("Report content", () => {
     const onClose = vi.fn();
 
     renderWithAuth(<ReportModal postId={7} onClose={onClose} />);
+    await user.click(screen.getByLabelText("Something else"));
     await user.click(screen.getByRole("button", { name: /send report/i }));
     await screen.findByRole("button", { name: /sending/i });
 
@@ -204,6 +204,7 @@ describe("Report content", () => {
     const onClose = vi.fn();
 
     renderWithAuth(<ReportModal postId={7} onClose={onClose} />);
+    await user.click(screen.getByLabelText("Something else"));
     await user.click(screen.getByRole("button", { name: /send report/i }));
     await screen.findByText(/thanks for letting us know/i);
 

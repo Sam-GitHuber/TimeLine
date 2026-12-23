@@ -486,6 +486,7 @@ function CommentNode({
       {reporting && (
         <ReportModal
           commentId={comment.id}
+          ownerId={comment.author?.id}
           onClose={() => setReporting(false)}
         />
       )}

@@ -2,10 +2,12 @@ import { useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../api.js";
+import { useAuth } from "../auth.jsx";
 import { serverMessage } from "../errors.js";
 import Avatar from "../components/Avatar.jsx";
 import CommentThread from "../components/CommentThread.jsx";
 import ReactionBar from "../components/ReactionBar.jsx";
+import { ReportModal } from "../components/ReportModal.jsx";
 import DimensionChips from "../components/events/DimensionChips.jsx";
 import DimensionEditor from "../components/events/DimensionEditor.jsx";
 import EventPhotos from "../components/events/EventPhotos.jsx";
@@ -42,6 +44,8 @@ export default function EventPage() {
   const [editing, setEditing] = useState(null);
   // The Manage dialog — co-organisers, cancel, delete (#419).
   const [managing, setManaging] = useState(false);
+  const [reporting, setReporting] = useState(false);
+  const { user } = useAuth();
 
   const eventQuery = useQuery({
     queryKey: ["event", eventId],
@@ -190,6 +194,7 @@ export default function EventPage() {
   }
 
   const cancelled = event.status === "cancelled";
+  const isMine = event.organiser.id === user?.pk;
   const canRun = event.can_manage || event.can_cancel || event.can_moderate;
   const busy =
     finalise.isPending ||
@@ -241,7 +246,7 @@ export default function EventPage() {
               ` with ${joinNames(event.co_organisers.map((p) => p.display_name))}`}
           </span>
         </div>
-        {(canRun || event.event_date) && (
+        {(canRun || event.event_date || !isMine) && (
           <div className="mt-3 flex flex-wrap gap-2">
             {/* One door to running the event (#419): co-organisers, cancel and
                 delete. Shown to anyone who can do at least one of them — the
@@ -269,6 +274,15 @@ export default function EventPage() {
               >
                 {cancelled ? "Mark cancelled in my calendar" : "Add to my calendar"}
               </a>
+            )}
+            {!isMine && (
+              <button
+                type="button"
+                onClick={() => setReporting(true)}
+                className="btn btn-ghost btn-sm"
+              >
+                Report
+              </button>
             )}
           </div>
         )}
@@ -451,6 +465,14 @@ export default function EventPage() {
           />
         </div>
       </section>
+
+      {reporting && (
+        <ReportModal
+          eventId={event.id}
+          ownerId={event.organiser.id}
+          onClose={() => setReporting(false)}
+        />
+      )}
 
       {managing && (
         <ManageEventDialog

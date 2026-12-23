@@ -449,6 +449,7 @@ USAGE_LIMITS = {
         "label": "messages",
     },
     "groups": {**usage_limit("GROUPS", 3, 10), "per": _DAY, "label": "new groups"},
+    "reports": {**usage_limit("REPORTS", 30, 100), "per": _DAY, "label": "reports"},
 }
 # Connection requests waiting for an answer at once.
 WAITING_REQUESTS_LIMIT = usage_limit("WAITING_REQUESTS", 30, 100)

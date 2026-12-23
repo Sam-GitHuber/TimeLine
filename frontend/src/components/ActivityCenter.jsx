@@ -245,7 +245,12 @@ export default function ActivityCenter() {
 // One row. The visual weight encodes the state: unread is bold with an accent
 // dot; seen is normal weight; addressed is dulled (but still there).
 function NotificationRow({ notification, onClick }) {
-  const { actor, text, created_at, seen, addressed } = notification;
+  const { kind, text, created_at, seen, addressed } = notification;
+  // This one's from us rather than a person.
+  const actor =
+    kind === "report_answered"
+      ? { display_name: "TimeLine" }
+      : notification.actor;
   const dulled = addressed;
   return (
     <button

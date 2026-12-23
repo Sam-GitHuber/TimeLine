@@ -343,25 +343,31 @@ export const api = {
       body: { password },
     }),
 
-  // Report a post, comment or message for the maintainer to review (Phase 7
-  // takedown path; messages added in Phase 9b M0). Pass exactly one of
-  // postId / commentId / messageId, plus an optional reason.
-  //
-  // Reporting a message is the *only* way its text reaches the maintainer — the
-  // admin can't read a conversation any more (see reference/messaging.md), so the
-  // report stores its own server-written snapshot of the text.
+  // Report something or someone. Pass exactly one id. `category` is one of
+  // `Report.Category` on the server. See docs/reference/moderation.md.
   reportContent: ({
-    postId = null,
-    commentId = null,
-    messageId = null,
+    postId,
+    commentId,
+    messageId,
+    personId,
+    eventId,
+    eventPhotoId,
+    groupId,
+    category = "",
     reason = "",
   } = {}) =>
     request("/api/reports/", {
       method: "POST",
+      // The ones that are undefined are left out of the JSON.
       body: {
-        ...(postId ? { post: postId } : {}),
-        ...(commentId ? { comment: commentId } : {}),
-        ...(messageId ? { message: messageId } : {}),
+        post: postId,
+        comment: commentId,
+        message: messageId,
+        person: personId,
+        event: eventId,
+        event_photo: eventPhotoId,
+        group: groupId,
+        category,
         reason,
       },
     }),
