@@ -85,6 +85,25 @@ A `pre_delete` receiver does this, so it covers deletes that cascade, such as a
 whole account. Two things aren't deletes, so they call `keep_if_reported`
 themselves: blanking a comment or message, and changing a person's or group's photo.
 
+## The admin
+
+`api/admin.py` and `accounts/admin.py`. How to get to it is in
+[deploy.md](../deploy.md#the-admin-is-private).
+
+- **Buttons do the same as the commands**, by calling the same functions, so there's
+  one set of rules and one record (`ModerationAction`). Each needs a reason, and only
+  superusers have them. They're in `accounts/admin_actions.py`.
+- **Reports** list open and urgent ones first. A report's page has what was reported,
+  its photos, whose it is and what we've done about them before.
+- **Posts, comments and event photos can't be edited or deleted here**, nor can a bio
+  or whether an account is active. Doing that by hand would skip the copy, the notice
+  and the record.
+- **Private messages** appear only in a report of that message. The page for kept
+  content leaves them out, and so do delete confirmations, which in Django otherwise
+  preview everything that would go.
+- **Photos are drawn into the page**, not linked, because `media_auth` wants a member's
+  sign-in and refuses kept photos to everyone.
+
 ## How long copies are kept
 
 `delete_old_hidden_content` runs daily and deletes copies older than 37 days: 30 to

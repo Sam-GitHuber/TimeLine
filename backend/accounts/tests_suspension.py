@@ -245,9 +245,9 @@ class AdminTests(SuspensionBase):
         self.assertFalse(self.user.is_active)
         self.assertTrue(waiting.is_active)
 
-    def test_the_active_box_is_locked_while_suspended(self):
+    def test_whether_they_are_active_is_not_a_box_to_tick(self):
         page = reverse("admin:accounts_user_change", args=[self.user.pk])
-        self.assertContains(self.client.get(page), 'name="is_active"')
+        self.assertNotContains(self.client.get(page), 'name="is_active"')
         self.suspend()
         self.assertNotContains(self.client.get(page), 'name="is_active"')
         listing = self.client.get(reverse("admin:accounts_moderationaction_changelist"))

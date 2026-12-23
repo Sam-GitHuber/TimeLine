@@ -5,13 +5,12 @@ the application on purpose, because file deletion isn't transactional. That isn'
 merely untidy here: an orphaned JPEG stays *fetchable* by anyone holding its URL,
 because ``media_auth`` gates on being signed in rather than on owning the file
 (see ``docs/reference/feed-and-posts.md``). A "deleted" photo that still serves
-at its old URL isn't deleted, and the maintainer's takedown lever is a delete.
+at its old URL isn't deleted.
 
 This used to be a **call-site convention**: every view that destroyed content
 gathered the files by hand and passed them to ``delete_files_on_commit``, with a
 line in ``docs/reference/accounts.md`` asking future delete paths to remember.
-Every path that didn't — the Django admin, which *is* the documented moderation
-route, and the management commands — silently left files behind (issue #222). A
+Every path that didn't — the Django admin and the management commands — silently left files behind (issue #222). A
 convention that has to be re-followed at each new call site is not a rule.
 
 So the sweep hangs off the model instead: a ``post_delete`` receiver on every
@@ -50,7 +49,7 @@ remaining hand-call, and it's on the same mechanism. Because that path exists,
 "Clear" checkbox blanks the column without deleting a row, so no receiver fires
 and the file is orphaned; and an upload through the admin skips
 ``imaging.process_image`` entirely, storing a client's file with its EXIF (and
-GPS) intact. Both admins render these fields read-only for those two reasons.
+GPS) intact. No admin page offers one, for those two reasons.
 """
 
 import logging

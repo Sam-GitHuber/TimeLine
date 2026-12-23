@@ -882,10 +882,9 @@ The behaviour, decided with the maintainer:
   window](#moderation-a-report-is-the-only-window) onto a private message, and
   M7 made a message able to be nothing but a photo — without this, reporting an
   abusive image produced an empty snapshot and photo abuse would have been the
-  one thing moderation couldn't act on. Unlike `message_text` it's a **live**
-  read, not a snapshot: we don't copy someone's photo into a second place to
-  hold as evidence, so if the sender deletes the message the photo is genuinely
-  gone and the report shows none. That trade is the right way round.
+  one thing moderation couldn't act on. If the sender
+  deletes the message while the report is open, a copy is kept
+  ([moderation.md](moderation.md#reports-outlive-what-theyre-about)).
 
   🔒 **The thumbnail is inlined as a `data:` URI, never linked from `/media/`.**
   That route is `forward_auth`ed to `/api/media-auth/`, which authenticates with

@@ -467,14 +467,14 @@ minimal custom code, and nobody gets in without the maintainer's say-so. Django,
 allauth, and simplejwt all refuse to authenticate an inactive user, so the gate
 holds without extra code.
 
-**Approving a sign-up (the one action):** Django admin → Users → tick **Active**
-(or select rows → "Approve selected sign-ups"). Each environment makes its own
+**Approving a sign-up (the one action):** Django admin → Users → select
+rows → "Approve selected sign-ups". Each environment makes its own
 superuser via `python manage.py createsuperuser`.
 
 The who-am-I payload exposes `is_staff` (read-only) so the app nav can show an
 **Admin** link to staff only — cosmetic; Django enforces staff access on `/admin/`
-server-side. In production `/admin/` is further restricted to the LAN — see
-[deploy.md](../deploy.md).
+server-side. In production it's reached privately — see
+[deploy.md](../deploy.md#the-admin-is-private).
 
 ## Suspension
 
@@ -637,8 +637,7 @@ Why a signal rather than a call in each delete path, which is what this was:
   destroys albums full of members' photos) and through `Conversation.user_a`/
   `user_b` (which takes the other party's messages in those 1:1 threads). Each
   needed its own hand-written query, and getting the set wrong was silent.
-- **Everything that isn't a view is covered.** The Django admin — which *is* the
-  documented moderation/takedown path — and the management commands
+- **Everything that isn't a view is covered.** The Django admin and the management commands
   (`seed_demo`, `create_review_account`) delete rows without going near a view,
   and so left every file behind. Registering a `post_delete` listener disables
   Django's fast-delete optimisation, which is precisely why the signal then fires
@@ -658,8 +657,7 @@ forever — the old image can't be re-derived and the row won't take a repair
 without a re-upload.
 
 That replacement case is also why **a file field must never be editable in the
-Django admin**, which `UserAdmin` and `GroupAdmin` both enforce with
-`readonly_fields`. Django's file widget carries a "Clear" checkbox that blanks
+Django admin**, so no page there offers one. Django's file widget carries a "Clear" checkbox that blanks
 the column *without deleting a row*, so no receiver fires and the file is
 orphaned; and an upload through the admin skips `imaging.process_avatar`
 altogether, storing a client's file with its EXIF — including the GPS the app

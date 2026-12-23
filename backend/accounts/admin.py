@@ -4,22 +4,39 @@ from django.contrib.auth.admin import UserAdmin as DjangoUserAdmin
 from django.db import transaction
 from django.db.models import Exists, OuterRef
 from django.utils.translation import gettext_lazy as _
+from rest_framework.authtoken.models import TokenProxy
+from rest_framework_simplejwt.token_blacklist.models import (
+    BlacklistedToken,
+    OutstandingToken,
+)
 
+from .admin_actions import (
+    ButtonsMixin,
+    QuietDeleteMixin,
+    ReadOnlyMixin,
+    account_buttons,
+    history,
+    profile_photo,
+)
 from .models import ModerationAction, User
+
+# These show sign-in tokens, which nobody needs to read.
+for _model in (OutstandingToken, BlacklistedToken, TokenProxy):
+    admin.site.unregister(_model)
 
 
 @admin.register(User)
-class UserAdmin(DjangoUserAdmin):
+class UserAdmin(ButtonsMixin, QuietDeleteMixin, DjangoUserAdmin):
     """Admin for the custom (email-login, no username) user.
 
     Based on Django's built-in UserAdmin but with every ``username`` reference
     swapped for ``email``. This is also the maintainer's approval console:
-    new sign-ups arrive with ``is_active=False`` and cannot log in until the
-    "Active" box is ticked here (see the "pending" filter/column below).
+    new sign-ups arrive with ``is_active=False`` and cannot log in until they're
+    approved with the list's "Approve" action.
     """
 
-    # Approving a sign-up is a one-toggle action: tick "Active". Surfaced in the
-    # list so pending accounts are easy to spot and approve in bulk. `email_verified`
+    # ``is_active`` is in the list so pending accounts are easy to spot and approve
+    # in bulk. `email_verified`
     # shows whether the member has proved control of their address (issue #73) —
     # informational alongside the approval toggle, not itself the gate.
     list_display = (
@@ -35,24 +52,33 @@ class UserAdmin(DjangoUserAdmin):
     ordering = ("email",)
     actions = ("approve_users",)
 
-    # 🔒 The avatar fields are visible but **read-only**, for two reasons that
-    # both bite. Django's file widget carries a "Clear" checkbox that blanks the
-    # column *without deleting a row*, so the ``post_delete`` sweep never fires
-    # and the JPEG is left on disk — still fetchable by anyone holding its URL,
-    # which is the exact property ``api/media_cleanup.py`` exists to guarantee.
-    # And an upload here would skip ``imaging.process_avatar`` entirely, storing
-    # a client's file with its EXIF (including the GPS coordinates the app
-    # strips from every other photo) intact and unresized.
-    #
-    # Avatars are changed by their owner through the API, or not at all. Same
-    # rule, same reasoning as ``PostImageInline`` and ``EventPhotoAdmin``.
-    readonly_fields = ("avatar", "avatar_thumb", "suspended_at", "suspension_reason")
+    # Not editable by hand:
+    # - The photo. Django's file box can blank it without deleting the file, and an
+    #   upload here would skip ``imaging.process_avatar``, which strips its location.
+    # - The bio and whether they're active. The buttons do those, and keep a record.
+    readonly_fields = (
+        profile_photo, "bio", "is_active", "suspended_at", "suspension_reason",
+        "history",
+    )
 
-    def get_readonly_fields(self, request, obj=None):
-        # Suspending and reinstating go through the commands, which sign the
-        # person out and keep a record. See ``accounts.suspension``.
-        fields = super().get_readonly_fields(request, obj)
-        return (*fields, "is_active") if obj and obj.suspended_at else fields
+    @admin.display(description="What we've done before")
+    def history(self, obj):
+        return history(obj.pk)
+
+    @property
+    def problems(self):
+        from api.hiding import CannotHide  # ``api`` imports this app.
+
+        return (*super().problems, CannotHide)
+
+    def buttons(self, obj):
+        from api.admin import content_buttons
+
+        return [
+            *account_buttons(obj),
+            *content_buttons("profile-photo", obj.pk),
+            *content_buttons("bio", obj.pk),
+        ]
 
     def get_queryset(self, request):
         # Annotate verification status in one query (an Exists subquery) so the
@@ -70,9 +96,7 @@ class UserAdmin(DjangoUserAdmin):
 
     fieldsets = (
         (None, {"fields": ("email", "password")}),
-        (_("Personal info"), {"fields": ("first_name", "last_name", "bio", "avatar", "avatar_thumb")}),
-        # ``avatar``/``avatar_thumb`` are shown but **not editable** — see
-        # ``readonly_fields`` below.
+        (_("Personal info"), {"fields": ("first_name", "last_name", "bio", profile_photo)}),
         (
             _("Permissions"),
             {
@@ -80,6 +104,7 @@ class UserAdmin(DjangoUserAdmin):
                     "is_active",
                     "suspended_at",
                     "suspension_reason",
+                    "history",
                     "is_staff",
                     "is_superuser",
                     "groups",
@@ -138,17 +163,8 @@ class UserAdmin(DjangoUserAdmin):
 
 
 @admin.register(ModerationAction)
-class ModerationActionAdmin(admin.ModelAdmin):
+class ModerationActionAdmin(ReadOnlyMixin, admin.ModelAdmin):
     """The record of moderation, to read and not to edit."""
 
     list_display = ("created_at", "kind", "user", "user_number", "done_by", "reason")
     list_filter = ("kind",)
-
-    def has_add_permission(self, request):
-        return False
-
-    def has_change_permission(self, request, obj=None):
-        return False
-
-    def has_delete_permission(self, request, obj=None):
-        return False

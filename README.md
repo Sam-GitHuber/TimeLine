@@ -61,7 +61,7 @@ These are **local-dev** credentials only; real ones are set up in Phase 7
 
 **Sign-ups are approval-gated.** Anyone can submit the sign-up form, but the
 account is created **inactive** and cannot log in until you approve it in the
-Django admin → **Users** (tick **Active**, or use the "Approve selected
+Django admin → **Users** (select them, then use the "Approve selected
 sign-ups" action). Staff accounts also see an **Admin** link in the app nav.
 
 ### Configuration

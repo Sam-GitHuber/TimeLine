@@ -403,15 +403,26 @@ docker compose -f docker-compose.prod.yml down
 docker compose -f docker-compose.prod.yml up -d
 ```
 
-## There is no web admin in production — administer over SSH
+## The admin is private
 
-`/admin/` returns **403 to everybody**, including you. Caddy's allow-list is
-loopback plus the private LAN ranges (`10.0.0.0/8`, `192.168.0.0/16`); on a cloud
-box no client can ever match it. That is the intended end state, not an oversight:
-the Django admin login is the highest-value credential in the system, and on a
-public host the safest thing it can do is not exist.
+`/admin/` returns **403 to everybody** on the public site, and should. The admin
+login is the highest-value credential in the system. To use it, open a private way
+in from your own computer:
 
-Administer with `manage.py` over SSH instead:
+```bash
+./deploy/open-admin.sh
+```
+
+Then go to <http://admin.localhost:8001/admin/> in Chrome or Firefox and sign in with
+an admin account. Ctrl-C closes it. (Safari may refuse the sign-in cookie, which is
+marked HTTPS-only.)
+
+It's an SSH tunnel to port 8001 on the server, which goes straight to gunicorn, past
+Caddy. That port is published on the server's own `127.0.0.1` only, so getting to the
+login page takes the SSH key. `TIMELINE_SSH_HOST` changes which server it uses.
+
+What the pages do is in [reference/moderation.md](reference/moderation.md#the-admin).
+Everything can also be done with `manage.py` over SSH:
 
 ```bash
 ssh timeline-aws
@@ -425,10 +436,10 @@ docker compose -f docker-compose.prod.yml exec -T backend python manage.py shell
 docker compose -f docker-compose.prod.yml exec -T backend python manage.py <command>
 ```
 
-Verify after any deploy that `/admin/` still 403s from the public internet — read
-the response, not the config.
+After a deploy, check that `/admin/` still gives 403 from the public internet and that
+`http://your-timeline.net:8001` doesn't answer. Read the response, not the config.
 
-**Do not widen the allow-list to make the web admin reachable.** Two tempting
+**Do not widen Caddy's allow-list to make the admin reachable.** Two tempting
 fixes are both wrong:
 
 - **Adding the Docker bridge (`172.16.0.0/12`, or `172.18.0.1`).** The list
@@ -440,9 +451,8 @@ fixes are both wrong:
   front of the world.
 - **Adding your own public IP.** It changes, and you'd be back here.
 
-If you genuinely need the web UI, tunnel **past Caddy** straight to gunicorn so
-SSH key auth is the gate, or put the box on a private network (Tailscale/
-WireGuard) and allow that range. Neither is set up today.
+Either would also be pointless now that there's a way in. To use the admin from a
+phone, put the box on a private network (Tailscale/WireGuard) instead.
 
 ## Uploaded media is authenticated
 
@@ -499,7 +509,8 @@ as they are.
 Members can flag content and delete their own accounts (Phase 7 legal gate).
 
 - **Reports.** We're emailed when one arrives, with its number and nothing private.
-  Read it on the server:
+  Read it in [the admin](#the-admin-is-private), which has buttons for everything
+  below, or on the server:
 
   ```bash
   docker compose -f docker-compose.prod.yml exec -T backend python manage.py list_reports
@@ -998,7 +1009,7 @@ so a future change doesn't quietly undo the reasoning.
   **only 22/80/443**; never Postgres. SSH stays open to any source deliberately —
   password auth is off, so the key is the gate, and pinning a source address
   would lock you out from a changing VPN exit or a CGNAT'd home connection.
-  Administration is `manage.py` over SSH; there is no web admin (see above).
+  The admin is reached through SSH too (see "The admin is private").
 - **Why this isn't the home server any more.** It ran on a wiped home PC until
   August 2026, on the reasoning that a port-forward plus dynamic DNS is free and
   fully reversible. That reasoning had one load-bearing assumption — that the ISP
@@ -1073,8 +1084,8 @@ so a future change doesn't quietly undo the reasoning.
   misconfig locks admin out (caught instantly) rather than silently opening it to
   the world; (3) **sign-up enumeration closed** (see `reference/accounts.md`).
   The allow-list was written for the home LAN. On a cloud host **nothing matches
-  it**, so `/admin/` now 403s universally and administration moved to `manage.py`
-  over SSH — a strengthening, kept on purpose rather than worked around.
+  it**, so `/admin/` now 403s universally, which is kept on purpose. The way in is an
+  SSH tunnel that doesn't go through Caddy.
 - **The backend process is unprivileged, and that is also what makes the restore
   work.** Gunicorn runs as uid 1000, matching the deploy user, after a root-only
   bootstrap step that aligns the media tree's ownership (see "The backend runs
