@@ -4783,6 +4783,8 @@ class GroupDetailView(APIView):
         # every member looking at a group avatar whose JPEG is already gone,
         # unrepairable without a re-upload.
         with transaction.atomic():
+            if processed is not None or remove_avatar:
+                hiding.keep_if_reported(group)
             if processed is not None:
                 save_avatar(group, processed)
             elif remove_avatar:
@@ -5348,10 +5350,9 @@ class ReportCreateView(APIView):
         self._count(report.reporter)
         if more_urgent:
             report.category = category
-            report.emailed_at = None
         if new_words:
             report.reason = f"{report.reason}\n\n{reason}".strip()
-        report.save(update_fields=["category", "reason", "emailed_at"])
+        report.save(update_fields=["category", "reason"])
 
 
 def hand_over_groups(user):

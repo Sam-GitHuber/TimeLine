@@ -23,6 +23,7 @@ from .models import (
     Comment,
     Event,
     EventPhoto,
+    Group,
     KeptContent,
     KeptFile,
     Message,
@@ -44,9 +45,10 @@ MODELS = {
     Kind.EVENT_PHOTO: EventPhoto,
     Kind.PROFILE_PHOTO: User,
     Kind.BIO: User,
+    Kind.GROUP_PHOTO: Group,
 }
 AUTHOR = {Kind.COMMENT: "author", Kind.POST: "author", Kind.MESSAGE: "sender",
-          Kind.EVENT_PHOTO: "uploader"}
+          Kind.EVENT_PHOTO: "uploader", Kind.GROUP_PHOTO: "creator"}
 
 
 class CannotHide(Exception):
@@ -88,7 +90,7 @@ def photos_of(kind, row):
             "created_at": row.created_at.isoformat(),
         }
         return [(details, row.image, row.thumbnail)]
-    if kind == Kind.PROFILE_PHOTO and row.avatar:
+    if kind in (Kind.PROFILE_PHOTO, Kind.GROUP_PHOTO) and row.avatar:
         return [({"size": row.avatar_size}, row.avatar, row.avatar_thumb)]
     return []
 
@@ -109,7 +111,7 @@ def keep_copy(kind, row, *, reason, keep=False, hidden_at=None, leaving=False):
         kind=kind,
         number=row.pk,
         user=None if leaving else author,
-        user_number=author.pk,
+        user_number=author.pk if author else None,
         text=_text(kind, row),
         reason=reason,
         keep=keep,
@@ -269,6 +271,8 @@ def _open_reports(kind, number):
     # A profile photo or bio is reported by reporting the person.
     if kind in (Kind.PROFILE_PHOTO, Kind.BIO):
         kind = Report.Kind.PERSON
+    elif kind == Kind.GROUP_PHOTO:
+        kind = Report.Kind.GROUP
     return Report.objects.filter(
         kind=kind, number=number, status=Report.Status.OPEN
     )
@@ -277,7 +281,7 @@ def _open_reports(kind, number):
 def keep_if_reported(row, *, leaving=False):
     """Call before a row's content goes, so an open report still has its subject.
 
-    For a person that's their profile photo. The report has their name and bio.
+    For a person or a group that's the photo. The report has the rest.
     """
     kind = next(k for k, model in MODELS.items() if model is type(row))
     if kind == Kind.EVENT_PHOTO and KeptContent.objects.filter(
@@ -300,7 +304,7 @@ def _before_delete(sender, instance, origin=None, **kwargs):
 
 def register():
     """Connected in ``ApiConfig.ready``, so deletes that cascade are covered."""
-    for model in (Post, Comment, Message, EventPhoto, User):
+    for model in (Post, Comment, Message, EventPhoto, User, Group):
         pre_delete.connect(
             _before_delete, sender=model, dispatch_uid=f"keep-reported:{model.__name__}"
         )

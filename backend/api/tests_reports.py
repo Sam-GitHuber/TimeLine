@@ -157,6 +157,27 @@ class ReportingAgainTests(ReportingBase):
         self.assertEqual(report.reason, "Spam\n\nMore spam")
         self.assertEqual(report.category, "fake")
 
+    def test_becoming_urgent_does_not_bring_forward_the_next_ordinary_email(self):
+        self.made(person=self.author.pk, category="fake")
+        reports.email_new()
+        self.send(person=self.author.pk, category="danger")
+        reports.email_new()
+        self.made(event=self.event.pk, category="fake")
+        mail.outbox.clear()
+        reports.email_new()
+        self.assertEqual(mail.outbox, [])
+
+    def test_becoming_urgent_while_the_email_goes(self):
+        report = self.made(person=self.author.pk, category="fake")
+
+        def meanwhile(*args):
+            Report.objects.filter(pk=report.pk).update(category="danger")
+
+        with patch("api.reports.send_mail", side_effect=meanwhile):
+            reports.email_new()
+        reports.email_new()
+        self.assertIn("urgent", mail.outbox[0].subject)
+
     def test_it_can_become_urgent(self):
         report = self.made(person=self.author.pk, category="fake")
         reports.email_new()
@@ -207,6 +228,25 @@ class KeepingWhatWasReportedTests(ReportingBase):
         self.assertIsNone(KeptContent.objects.get(number=number).user)
         self.assertEqual(len(reports.photo_files(report)), 1)
 
+    def test_a_reported_groups_photo(self):
+        url = f"/api/groups/{self.group.pk}/"
+        photo = {"avatar": make_image_upload()}
+        self.assertEqual(self.as_(self.author).patch(url, photo).status_code, 200)
+        report = self.made(group=self.group.pk)
+        for change in ({"avatar": make_image_upload()}, {"remove_avatar": "true"}):
+            self.assertEqual(self.as_(self.author).patch(url, change).status_code, 200)
+        self.assertEqual(len(reports.photo_files(report)), 2)
+
+    def test_deleting_a_reported_group(self):
+        url = f"/api/groups/{self.group.pk}/"
+        self.as_(self.author).patch(url, {"avatar": make_image_upload()})
+        report = self.made(group=self.group.pk)
+        self.assertEqual(self.as_(self.author).delete(url).status_code, 204)
+        self.assertEqual(len(reports.photo_files(report)), 1)
+        shown = self.run_command("show_report", report.pk)
+        self.assertIn("Book club", shown)
+        self.assertRegex(shown, r"Group admin: +Ada")
+
     def test_deleting_a_reported_event_photo(self):
         photo = self.album_photo()
         self.made(event_photo=photo.pk)
@@ -250,8 +290,8 @@ class EmailTests(ReportingBase):
         group = self.made(group=self.group.pk, category="danger")
         reports.email_new()
         self.assertEqual(len(mail.outbox), 1)
-        Report.objects.filter(emailed_at__isnull=False).update(
-            emailed_at=timezone.now() - timedelta(hours=1, minutes=1)
+        Report.objects.filter(urgent_emailed_at__isnull=False).update(
+            urgent_emailed_at=timezone.now() - timedelta(hours=1, minutes=1)
         )
         reports.email_new()
         self.assertEqual(len(mail.outbox), 2)
@@ -358,6 +398,15 @@ class ReadingTests(ReportingBase):
             f"suspend_user {self.author.pk}",
         ):
             self.assertIn(expected, shown)
+
+    def test_their_words_cannot_pass_for_ours_or_act_on_the_terminal(self):
+        report = self.made(
+            person=self.author.pk, reason="Hi\x1b[2J\rthere\nReport:  9 (closed)"
+        )
+        shown = self.run_command("show_report", report.pk)
+        self.assertNotIn("\x1b", shown)
+        self.assertNotIn("\r", shown)
+        self.assertIn("\n  | Report:  9 (closed)\n", shown)
 
     def test_showing_a_group_names_its_admins(self):
         report = self.made(group=self.group.pk)

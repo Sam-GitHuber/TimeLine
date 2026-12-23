@@ -51,8 +51,8 @@ yet. `api/reports.py` does what happens afterwards.
 - **Reporting the same thing again** adds the new words to the open report, and
   makes it urgent if that's what they now say. Once it's closed, it makes a new one.
 - **Reporting a person covers their name, bio and profile photo.** A group has no
-  `reported_user_number`, as it's nobody's in particular. `show_report` names its
-  admins.
+  `reported_user_number`, as it's nobody's in particular. `group_admins` has the
+  accounts that ran it at the time.
 - **Limited per day** like other things ([accounts.md](accounts.md#usage-limits)).
   The refusal gives the support address.
 
@@ -83,7 +83,7 @@ reporter become empty when either is deleted.
 If the content is deleted while a report is open, a copy is kept with its photos.
 A `pre_delete` receiver does this, so it covers deletes that cascade, such as a
 whole account. Two things aren't deletes, so they call `keep_if_reported`
-themselves: blanking a comment or message, and changing a profile photo.
+themselves: blanking a comment or message, and changing a person's or group's photo.
 
 ## How long copies are kept
 

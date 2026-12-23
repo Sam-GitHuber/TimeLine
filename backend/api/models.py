@@ -1110,6 +1110,8 @@ class ContentKind(models.TextChoices):
     EVENT_PHOTO = "event-photo", "Event photo"
     PROFILE_PHOTO = "profile-photo", "Profile photo"
     BIO = "bio", "Bio"
+    # Only ever kept, not hidden.
+    GROUP_PHOTO = "group-photo", "Group photo"
 
 
 class Report(models.Model):
@@ -1175,6 +1177,8 @@ class Report(models.Model):
     )
     # Whose it is. Null for a group, which belongs to nobody in particular.
     reported_user_number = models.PositiveBigIntegerField(null=True, editable=False)
+    # Who ran it, by account number, if it's a group.
+    group_admins = models.JSONField(default=list, editable=False)
     reported_text = models.TextField(blank=True, default="")
     reason = models.TextField(blank=True, max_length=REPORT_REASON_MAX_LENGTH)
     status = models.CharField(
@@ -1184,8 +1188,10 @@ class Report(models.Model):
         db_index=True,
     )
     created_at = models.DateTimeField(auto_now_add=True)
-    # When we were emailed about it (``api.reports``).
+    # When we were emailed about it (``api.reports``). Two, as a report can become
+    # urgent after we've been told about it.
     emailed_at = models.DateTimeField(null=True, blank=True, editable=False)
+    urgent_emailed_at = models.DateTimeField(null=True, blank=True, editable=False)
     closed_at = models.DateTimeField(null=True, blank=True, editable=False)
     closed_by = models.CharField(max_length=100, blank=True, editable=False)
     closing_note = models.TextField(blank=True, editable=False)
@@ -1239,6 +1245,12 @@ class Report(models.Model):
         self.kind = kind
         self.number = target.pk
         self.reported_user_number = getattr(target, owner) if owner else None
+        if kind == self.Kind.GROUP:
+            self.group_admins = list(
+                target.memberships.filter(role="admin", status="active")
+                .order_by("user_id")
+                .values_list("user_id", flat=True)
+            )
         self.reported_text = "\n".join(
             filter(None, (getattr(target, field) for field in text_fields))
         )
@@ -1272,6 +1284,7 @@ class KeptContent(models.Model):
 
     kind = models.CharField(max_length=20, choices=ContentKind.choices)
     # The row's id. For a profile photo or bio, the account's.
+    # ``user`` is whose it is. A group's photo is under whoever made the group.
     number = models.PositiveBigIntegerField()
     user = models.ForeignKey(
         settings.AUTH_USER_MODEL,
@@ -1279,7 +1292,7 @@ class KeptContent(models.Model):
         null=True,
         related_name="kept_content",
     )
-    user_number = models.PositiveBigIntegerField()
+    user_number = models.PositiveBigIntegerField(null=True)
     text = models.TextField(blank=True, default="")
     reason = models.TextField()
     # Set while it's hidden, so null for a copy of something still showing.

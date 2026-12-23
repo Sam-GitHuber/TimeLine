@@ -5,12 +5,14 @@ from django.core.management.base import BaseCommand, CommandError
 from api.hiding import CannotHide
 from api.models import ContentKind
 
+KINDS = [kind for kind in ContentKind.values if kind != ContentKind.GROUP_PHOTO]
+
 
 class ContentCommand(BaseCommand):
     """Finds out what, why and who, then calls ``act``."""
 
     def add_arguments(self, parser):
-        parser.add_argument("kind", choices=ContentKind.values)
+        parser.add_argument("kind", choices=KINDS)
         parser.add_argument(
             "number", type=int, help="Its number. For a profile photo or bio, theirs."
         )

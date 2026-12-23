@@ -13,7 +13,7 @@ from django.db.models import Max
 from django.utils import timezone
 
 from . import hiding
-from .models import ContentKind, Group, KeptContent, Notification, Report
+from .models import ContentKind, KeptContent, Notification, Report
 
 # The least time between two emails. Everything that arrives in between goes in the
 # next one, so a flood of reports can't use up the day's emails or be missed.
@@ -32,31 +32,29 @@ def email_new():
     Run every minute by ``send_pushes --loop``. If sending fails they stay
     unmarked, so the next run tries again.
     """
-    waiting = Report.objects.filter(
-        status=Report.Status.OPEN, emailed_at__isnull=True
-    ).order_by("id")
+    waiting = Report.objects.filter(status=Report.Status.OPEN).order_by("id")
     urgent = {"category__in": Report.URGENT}
-    for subject, new, sent, every in (
+    for subject, new, told, every in (
         (
             "TimeLine: urgent report",
-            waiting.filter(**urgent),
-            Report.objects.filter(**urgent),
+            waiting.filter(**urgent, urgent_emailed_at__isnull=True),
+            "urgent_emailed_at",
             URGENT_EVERY,
         ),
         (
             "TimeLine: new report",
-            waiting.exclude(**urgent),
-            Report.objects.exclude(**urgent),
+            waiting.exclude(**urgent).filter(emailed_at__isnull=True),
+            "emailed_at",
             OTHERS_EVERY,
         ),
     ):
         reports = list(new)
-        last = sent.aggregate(last=Max("emailed_at"))["last"]
+        last = Report.objects.aggregate(last=Max(told))["last"]
         if not reports or (last and timezone.now() - last < every):
             continue
         _send(subject, reports)
         Report.objects.filter(pk__in=[r.pk for r in reports]).update(
-            emailed_at=timezone.now()
+            **{told: timezone.now()}
         )
 
 
@@ -124,12 +122,10 @@ def outcome_text(report):
 
 def photo_files(report):
     """Where the photos it's about are, live or kept, relative to the media folder."""
-    if report.kind == Report.Kind.GROUP:
-        group = Group.objects.filter(pk=report.number).first()
-        return [group.avatar.name] if group and group.avatar else []
-    kind = report.kind
-    if kind == Report.Kind.PERSON:
-        kind = ContentKind.PROFILE_PHOTO
+    kind = {
+        Report.Kind.PERSON: ContentKind.PROFILE_PHOTO,
+        Report.Kind.GROUP: ContentKind.GROUP_PHOTO,
+    }.get(report.kind, report.kind)
     if kind not in hiding.MODELS:
         return []
     kind = ContentKind(kind)

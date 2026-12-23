@@ -4,8 +4,13 @@ from django.contrib.auth import get_user_model
 from django.core.management.base import BaseCommand, CommandError
 
 from accounts.models import ModerationAction
-from api.models import ContentKind, GroupMembership, Report
+from api.models import ContentKind, Report
 from api.reports import photo_files
+
+
+def plain(text):
+    """``text`` with anything a terminal might act on spelled out instead."""
+    return "".join(c if c.isprintable() else repr(c)[1:-1] for c in text)
 
 
 class Command(BaseCommand):
@@ -20,13 +25,17 @@ class Command(BaseCommand):
             raise CommandError(f"There's no report {number}.")
 
         def show(label, value):
-            self.stdout.write(f"{label + ':':<15}{value}")
+            self.stdout.write(f"{label + ':':<15}{plain(value)}")
+
+        def show_theirs(text):
+            # Marked line by line, so it can't pass for part of the report.
+            for line in text.splitlines():
+                self.stdout.write(f"  | {plain(line)}")
 
         show("Report", f"{report.pk} ({report.get_status_display().lower()})")
         show("Made", f"{report.created_at:%d %b %Y, %H:%M} UTC")
         show("About", report.target_label())
         show("Why", report.category_label() + (" (URGENT)" if report.is_urgent else ""))
-        show("They wrote", report.reason or "nothing")
         reporter = report.reporter
         show("Made by", self.name(reporter) if reporter else "a deleted account")
         if report.closed_at:
@@ -48,17 +57,18 @@ class Command(BaseCommand):
                     f"{action.about}: {action.reason}",
                 )
         elif report.kind == Report.Kind.GROUP:
-            for admin in GroupMembership.objects.filter(
-                group_id=report.number,
-                role=GroupMembership.Role.ADMIN,
-                status=GroupMembership.Status.ACTIVE,
-            ).select_related("user"):
-                show("Group admin", self.name(admin.user))
+            # Whoever ran it when it was reported.
+            admins = get_user_model().objects.in_bulk(report.group_admins)
+            for number in report.group_admins:
+                admin = admins.get(number)
+                show("Group admin", self.name(admin) if admin else f"{number} (deleted)")
 
+        self.stdout.write("\nWhat they wrote:")
+        show_theirs(report.reason or "(nothing)")
         self.stdout.write("\nWhat was reported:")
-        self.stdout.write(report.reported_text or "(no text)")
+        show_theirs(report.reported_text or "(no text)")
         for name in photo_files(report):
-            self.stdout.write(f"Photo: {name}")
+            self.stdout.write(f"  Photo: {name}")
 
         if not report.is_open:
             return
