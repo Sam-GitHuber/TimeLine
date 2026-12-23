@@ -1,7 +1,10 @@
 """The admin's moderation pages. See docs/reference/moderation.md § The admin."""
 
+import re
+
 from django.contrib import admin
 from django.contrib.auth.models import Permission
+from django.test import Client
 from django.urls import reverse
 
 from accounts.models import ModerationAction
@@ -162,6 +165,21 @@ class AdminPagesTests(ReportingBase):
         self.assertEqual(self.client.get(self.page(self.author, "press")).status_code, 405)
         self.author.refresh_from_db()
         self.assertIsNone(self.author.suspended_at)
+
+    def test_another_site_cannot_press_them(self):
+        browser = Client(enforce_csrf_checks=True)
+        browser.force_login(self.boss)
+        body = {"button": "suspend", "reason": "Spam"}
+        url = self.page(self.author, "press")
+        self.assertEqual(browser.post(url, body).status_code, 403)
+        page = browser.get(self.page(self.author))
+        form = page.content.decode().split(f'action="{url}"')[1]
+        body["csrfmiddlewaretoken"] = re.search(
+            r'csrfmiddlewaretoken" value="(\w+)"', form
+        )[1]
+        self.assertEqual(browser.post(url, body).status_code, 302)
+        self.author.refresh_from_db()
+        self.assertTrue(self.author.suspended_at)
 
     def test_an_admin_account_cannot_be_suspended(self):
         self.assertNotIn("suspend", self.names(self.boss))
