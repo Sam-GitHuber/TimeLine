@@ -330,7 +330,7 @@ describe('saving and copying a photo', () => {
   it('copies the photo to the clipboard from a press and hold', async () => {
     const images = [ourPhoto(1), ourPhoto(2)];
     const view = await renderViewer(images);
-    await view.rerender(<PhotoLightbox images={images} initialIndex={0} onClose={jest.fn()} />);
+    await view.rerender(<PhotoLightbox images={refetched(images)} initialIndex={0} onClose={jest.fn()} />);
     // No Copy until the photo is held.
     expect(screen.queryByLabelText('Copy photo')).toBeNull();
 
@@ -385,6 +385,18 @@ function firstPhotoZoom() {
   return { scale: transform.scale, x: transform.translateX, y: transform.translateY };
 }
 
+/**
+ * The same photos as new objects, the way a refetch hands them back.
+ *
+ * A gesture handler publishes its real tag on the view only from its second
+ * render, and that is a Jest artefact: on a phone the native side supplies it.
+ * Redrawing with the *same* objects doesn't get there, because the React Compiler
+ * sees nothing changed and skips the photo.
+ */
+function refetched(images: PostImage[]): PostImage[] {
+  return images.map((image) => ({ ...image }));
+}
+
 /** Post one handler's raw event to the view under it. */
 async function post(
   testID: string,
@@ -436,7 +448,7 @@ describe('zooming a photo', () => {
     const images = [ourPhoto(1), ourPhoto(2)];
     const view = await renderViewer(images);
     const rerender = () =>
-      view.rerender(<PhotoLightbox images={images} initialIndex={0} onClose={jest.fn()} />);
+      view.rerender(<PhotoLightbox images={refetched(images)} initialIndex={0} onClose={jest.fn()} />);
 
     expect(pagerScrolls()).toBe(true);
 
@@ -452,7 +464,7 @@ describe('zooming a photo', () => {
     const images = [ourPhoto(1), ourPhoto(2)];
     const view = await renderViewer(images);
     const rerender = () =>
-      view.rerender(<PhotoLightbox images={images} initialIndex={0} onClose={jest.fn()} />);
+      view.rerender(<PhotoLightbox images={refetched(images)} initialIndex={0} onClose={jest.fn()} />);
 
     await pinch(1.02, rerender);
 
@@ -462,7 +474,7 @@ describe('zooming a photo', () => {
   it('zooms in on a double tap', async () => {
     const images = [ourPhoto(1), ourPhoto(2)];
     const view = await renderViewer(images);
-    await view.rerender(<PhotoLightbox images={images} initialIndex={0} onClose={jest.fn()} />);
+    await view.rerender(<PhotoLightbox images={refetched(images)} initialIndex={0} onClose={jest.fn()} />);
 
     await doubleTap();
 
@@ -476,7 +488,7 @@ describe('zooming a photo, when gestures overlap', () => {
   async function mount(images: PostImage[]) {
     const view = await renderViewer(images);
     // The redraw that publishes the handlers' real tags — see `pinch` above.
-    await view.rerender(<PhotoLightbox images={images} initialIndex={0} onClose={jest.fn()} />);
+    await view.rerender(<PhotoLightbox images={refetched(images)} initialIndex={0} onClose={jest.fn()} />);
     return view;
   }
 
@@ -552,7 +564,7 @@ describe('hiding the chrome', () => {
   async function mount() {
     const images = [ourPhoto(1), ourPhoto(2)];
     const view = await renderViewer(images);
-    await view.rerender(<PhotoLightbox images={images} initialIndex={0} onClose={jest.fn()} />);
+    await view.rerender(<PhotoLightbox images={refetched(images)} initialIndex={0} onClose={jest.fn()} />);
   }
 
   async function tap() {

@@ -748,6 +748,16 @@ ask it first.
 the build (`reactCompiler` is on in `app.json`). Use
 `useState(() => new Animated.Value(0))`.
 
+<a id="the-tests-run-through-the-react-compiler"></a>
+**The compiler also drops dependencies it thinks are unused, and the tests run
+through it for that reason.** A value listed in a `useCallback` or `useMemo` only
+to re-run it (`void trigger;`) is removed from the shipped code. Put a trigger on
+a plain `useEffect`, whose dependency list the compiler leaves alone. A component
+containing an `eslint-disable` for the hooks rules is skipped entirely, which is
+what keeps the `today` memos working: removing that comment would break them.
+`jest-expo` doesn't turn the compiler on by itself, so `jest.config.js` does, for
+app source only, and `reactCompiler.test.ts` fails if that ever stops.
+
 **There is no portal and no `position: fixed`.** Anchoring an in-place popover
 takes the same shape as the web's portal and for the same reason:
 `measureInWindow` the trigger, then draw at those window coordinates inside a

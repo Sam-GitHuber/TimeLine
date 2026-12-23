@@ -42,10 +42,57 @@ const shared = {
   },
 };
 
+/** This app's own source, escaped for use inside a transform pattern. */
+const APP_SOURCE = `${__dirname}/src/`.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/**
+ * Compile the code under test **with the React Compiler, as the shipped app is**.
+ *
+ * `app.json` turns the compiler on, but the preset only applies it when the
+ * bundler says it supports it — Metro does, `jest-expo` doesn't. So the suite was
+ * testing different code from the code on people's phones, and that hid a real
+ * bug: the compiler works out a `useCallback`'s dependencies for itself, dropped
+ * two that `useMarkThreadRead` listed purely as triggers, and an open thread
+ * stopped being marked read in the app while its tests stayed green.
+ *
+ * **Only the app's own source**, which is what Metro compiles too. Libraries are
+ * left alone there, and compiling the tests themselves changes what they mean: a
+ * helper's `<Probe />` gets cached, so re-rendering its parent stops re-running it.
+ * Jest takes the first pattern that matches, and anything this one doesn't match
+ * falls through to the preset's own Babel entry. The path is spelled out because
+ * Jest doesn't expand `<rootDir>` in a transform pattern — it would match nothing,
+ * silently, and put us back where we started. `reactCompiler.test.ts` checks it.
+ */
+function compiled(platform) {
+  return {
+    [`^${APP_SOURCE}(?!__tests__/).+\\.[jt]sx?$`]: [
+      'babel-jest',
+      {
+        caller: {
+          name: 'metro',
+          bundler: 'metro',
+          platform,
+          supportsReactCompiler: true,
+        },
+      },
+    ],
+  };
+}
+
 module.exports = {
   projects: [
-    { ...shared, preset: 'jest-expo/ios', displayName: 'ios' },
-    { ...shared, preset: 'jest-expo/android', displayName: 'android' },
+    {
+      ...shared,
+      preset: 'jest-expo/ios',
+      displayName: 'ios',
+      transform: compiled('ios'),
+    },
+    {
+      ...shared,
+      preset: 'jest-expo/android',
+      displayName: 'android',
+      transform: compiled('android'),
+    },
   ],
 
   // Coverage is collected across both runs, so it stays at the top level.

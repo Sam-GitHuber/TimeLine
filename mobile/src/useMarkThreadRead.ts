@@ -37,8 +37,8 @@
  */
 
 import { useQueryClient, type QueryClient } from '@tanstack/react-query';
-import { useFocusEffect } from 'expo-router';
-import { useCallback, useEffect, useState } from 'react';
+import { useIsFocused } from 'expo-router';
+import { useEffect, useState } from 'react';
 import { AppState, type AppStateStatus } from 'react-native';
 
 import { api } from '@/api';
@@ -68,8 +68,26 @@ export const MARK_READ_MAX_ATTEMPTS = 4;
  * heaviest per-thread payload — participants and every read marker — that often
  * would replace one polled fetch per 12s with one per message, and the reader is
  * already looking at the thread it would refresh.
+ *
+ * `unreadTotal` is the server's new count, carried on its answer to the write.
+ * Putting it in the cache moves the tab and icon badges **now** rather than a
+ * round trip later, and that round trip matters: someone who reads a message and
+ * leaves can have the app suspended before a refetch lands, freezing the old
+ * number on the icon. The refetch still follows — it replaces any poll already in
+ * flight, whose answer may predate the read. `undefined` is a server that doesn't
+ * send the count yet.
  */
-export function invalidateThreadRead(queryClient: QueryClient): void {
+export function invalidateThreadRead(
+  queryClient: QueryClient,
+  unreadTotal?: number
+): void {
+  if (unreadTotal !== undefined) {
+    // Only over a count that's already there. An answer that lands after signing
+    // out must not seed the emptied cache with the last person's number (#191).
+    queryClient.setQueryData<{ count: number }>(['unreadMessages'], (old) =>
+      old ? { count: unreadTotal } : undefined
+    );
+  }
   queryClient.invalidateQueries({ queryKey: ['unreadMessages'] });
   queryClient.invalidateQueries({ queryKey: ['conversations'] });
 }
@@ -199,54 +217,66 @@ export function useMarkThreadRead(
     void dismissConversationNotifications([conversationId]);
   }, [conversationId, ready, newestMessageId]);
 
-  useFocusEffect(
-    useCallback(() => {
-      if (!ready) return;
-      // `newestMessageId` and `foregrounds` are **triggers**: the effect re-runs
-      // when either changes, which is the whole reason they're in the
-      // dependency list. Naming them keeps that list honest rather than
-      // pretending the body reads them. Unlike the web twin these are
-      // load-bearing — the dep array sits on `useCallback`, which the lint rule
-      // *does* police for unnecessary entries.
-      void newestMessageId;
-      void foregrounds;
+  /**
+   * The write itself, on focus and on every trigger below.
+   *
+   * **`useIsFocused` and a plain `useEffect`, not `useFocusEffect(useCallback())`
+   * — this is load-bearing.** The React Compiler (on in `app.json`) works out a
+   * `useCallback`'s dependencies for itself, from what the body really uses.
+   * `newestMessageId` and `foregrounds` are only *triggers*, so it threw both
+   * away, and in the shipped app an open thread was marked read once and never
+   * again: the message stayed unread and the icon badge stayed up. It leaves an
+   * effect's own dependency list alone, which is why they have to live on one.
+   */
+  const focused = useIsFocused();
+  useEffect(() => {
+    if (!focused || !ready) return;
+    // Triggers, not inputs: named so the dependency list below stays honest.
+    void newestMessageId;
+    void foregrounds;
 
-      let cancelled = false;
-      let timer: ReturnType<typeof setTimeout> | undefined;
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
 
-      const attempt = (n: number): void => {
-        api
-          .markConversationRead(conversationId)
-          .then(() => {
-            // **Not gated on `cancelled`.** The write landed, so the badge and
-            // the conversation list are wrong until something says so — and
-            // these are global cache operations, safe long after this screen has
-            // gone. Blur runs the cleanup below, so gating this left the tab
-            // badge claiming mail the reader had just read whenever they tapped
-            // Back inside the round trip: the exact symptom the hook exists to
-            // remove.
-            invalidateThreadRead(queryClient);
-          })
-          .catch(() => {
-            // Caught, not swallowed. This fires exactly when the connection is
-            // patchy, which is when it will reject — and an uncaught rejection
-            // is a redbox in development for a write we intend to repeat.
-            if (cancelled || n >= MARK_READ_MAX_ATTEMPTS) return;
-            timer = setTimeout(() => attempt(n + 1), MARK_READ_RETRY_MS * n);
-          });
-      };
+    const attempt = (n: number): void => {
+      api
+        .markConversationRead(conversationId)
+        .then((result) => {
+          // **Not gated on `cancelled`.** The write landed, so the badge and
+          // the conversation list are wrong until something says so — and
+          // these are global cache operations, safe long after this screen has
+          // gone. Blur runs the cleanup below, so gating this left the tab
+          // badge claiming mail the reader had just read whenever they tapped
+          // Back inside the round trip: the exact symptom the hook exists to
+          // remove.
+          invalidateThreadRead(queryClient, result?.unread_total);
+        })
+        .catch(() => {
+          // Caught, not swallowed. This fires exactly when the connection is
+          // patchy, which is when it will reject — and an uncaught rejection
+          // is a redbox in development for a write we intend to repeat.
+          if (cancelled || n >= MARK_READ_MAX_ATTEMPTS) return;
+          timer = setTimeout(() => attempt(n + 1), MARK_READ_RETRY_MS * n);
+        });
+    };
 
-      attempt(1);
+    attempt(1);
 
-      return () => {
-        // A re-run (new message, re-focus, foreground) supersedes whatever the
-        // last one was doing. The in-flight POST can't be recalled, but a fresh
-        // one goes out — and since the server stamps `last_read_at` with its own
-        // clock, the later write is the one that should win anyway. Only the
-        // *retry chain* is cancelled here; the invalidation is not.
-        cancelled = true;
-        if (timer) clearTimeout(timer);
-      };
-    }, [conversationId, ready, newestMessageId, foregrounds, queryClient])
-  );
+    return () => {
+      // A re-run (new message, re-focus, foreground) supersedes whatever the
+      // last one was doing. The in-flight POST can't be recalled, but a fresh
+      // one goes out — and since the server stamps `last_read_at` with its own
+      // clock, the later write is the one that should win anyway. Only the
+      // *retry chain* is cancelled here; the invalidation is not.
+      cancelled = true;
+      if (timer) clearTimeout(timer);
+    };
+  }, [
+    focused,
+    conversationId,
+    ready,
+    newestMessageId,
+    foregrounds,
+    queryClient,
+  ]);
 }

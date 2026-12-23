@@ -94,6 +94,7 @@ const mockNavigation = {
 jest.mock('expo-router', () => ({
   useLocalSearchParams: () => mockParams,
   useNavigation: () => mockNavigation,
+  useIsFocused: () => true,
   // The screen is always focused under test, so focus is a plain effect —
   // which still runs the cleanup on unmount, keeping `useAndroidBack`'s
   // subscribe/unsubscribe pairing honest.

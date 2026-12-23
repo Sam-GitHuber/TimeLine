@@ -1171,11 +1171,15 @@ export const api = {
    * Mark the conversation read up to now, clearing its unread count. Called on
    * open and as new messages land — the thread-level equivalent of stamping a
    * post thread "seen".
+   *
+   * Answers with your new unread total across every thread, so the badges can
+   * move without waiting on another request.
    */
   markConversationRead: (conversationId: number | string) =>
-    request<void>(`/api/conversations/${conversationId}/read/`, {
-      method: 'POST',
-    }),
+    request<{ unread_total?: number }>(
+      `/api/conversations/${conversationId}/read/`,
+      { method: 'POST' }
+    ),
 
   /**
    * Put the badge back on a thread you've read (Phase 9b M6) — for the people
