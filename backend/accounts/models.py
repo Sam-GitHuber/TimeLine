@@ -252,3 +252,26 @@ class PasswordResetCode(EmailCode):
 
     def __str__(self):
         return f"password reset code for user {self.user_id}"
+
+
+class UsedBotCheck(models.Model):
+    """A solved sign-up challenge that has been used, so it can't be again. Kept
+    until the challenge would have expired. See ``accounts.bot_check``."""
+
+    nonce = models.CharField(max_length=64, unique=True)
+    expires_at = models.DateTimeField(db_index=True)
+
+    def __str__(self):
+        return self.nonce
+
+
+class DailyTotal(models.Model):
+    """How many of something the whole site has done today. See
+    ``accounts.daily_limits``."""
+
+    kind = models.CharField(max_length=32, unique=True)
+    day = models.DateField()
+    total = models.PositiveIntegerField(default=0)
+
+    def __str__(self):
+        return f"{self.kind} on {self.day}: {self.total}"

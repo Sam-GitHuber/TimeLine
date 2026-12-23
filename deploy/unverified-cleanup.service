@@ -1,0 +1,23 @@
+# systemd service: delete sign-ups whose email was never confirmed within 7 days.
+# Paired with unverified-cleanup.timer, which triggers it daily.
+#
+# Install:
+#   sudo cp deploy/unverified-cleanup.{service,timer} /etc/systemd/system/
+#   # then edit User= and WorkingDirectory= below, as for token-flush.service
+#   sudo systemctl daemon-reload
+#   sudo systemctl enable --now unverified-cleanup.timer
+#
+# Runs as the DEPLOY USER (not root): it needs docker-group access to exec into
+# the running backend container.
+[Unit]
+Description=TimeLine: delete unconfirmed sign-ups
+Requires=docker.service
+After=docker.service
+
+[Service]
+Type=oneshot
+# Set these to your actual deploy user and repo checkout path.
+User=<user>
+WorkingDirectory=/home/<user>/TimeLine
+ExecStart=/usr/bin/docker compose -f docker-compose.prod.yml exec -T backend python manage.py delete_unverified_accounts
+TimeoutStartSec=600

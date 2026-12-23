@@ -7,6 +7,7 @@ from email.utils import parsedate_to_datetime
 from io import BytesIO
 from unittest import mock
 
+import altcha
 from allauth.account.models import EmailAddress
 from dj_rest_auth.app_settings import api_settings as dj_rest_auth_settings
 from django.conf import settings
@@ -24,6 +25,7 @@ from rest_framework.test import APIClient, APITestCase
 from rest_framework_simplejwt.tokens import AccessToken, RefreshToken
 from rest_framework_simplejwt.utils import datetime_from_epoch
 
+from accounts import bot_check
 from accounts.models import (
     EmailVerificationCode,
     PasswordResetCode,
@@ -48,6 +50,14 @@ def configured_throttle_limit(scope):
     """The allowed request count for a throttle scope, e.g. "10/min" -> 10."""
     rate = settings.REST_FRAMEWORK["DEFAULT_THROTTLE_RATES"][scope]
     return int(rate.split("/")[0])
+
+
+def bot_answer(tries=0):
+    """What the sign-up page sends to show it did the calculation. No tries needed
+    by default, so tests don't spend time on it."""
+    challenge = altcha.Challenge.from_dict(bot_check.new_challenge(tries))
+    return altcha.Payload(challenge, altcha.solve_challenge(challenge)).to_base64()
+
 
 REGISTER_URL = "/api/auth/registration/"
 LOGIN_URL = "/api/auth/login/"
@@ -244,6 +254,7 @@ class RegistrationTests(APITestCase):
         return self.client.post(
             REGISTER_URL,
             {
+                "altcha": bot_answer(),
                 "email": email,
                 "password1": PASSWORD,
                 "password2": PASSWORD,
@@ -282,7 +293,9 @@ class RegistrationTests(APITestCase):
     def test_register_requires_a_name(self):
         resp = self.client.post(
             REGISTER_URL,
-            {"email": "noname@example.com", "password1": PASSWORD,
+            {
+                "altcha": bot_answer(),
+                "email": "noname@example.com", "password1": PASSWORD,
              "password2": PASSWORD},
             format="json",
         )
@@ -313,6 +326,7 @@ class RegistrationTests(APITestCase):
         resp = self.client.post(
             REGISTER_URL,
             {
+                "altcha": bot_answer(),
                 "email": "keep@example.com",
                 "password1": "a-totally-different-99-pw",
                 "password2": "a-totally-different-99-pw",
@@ -337,6 +351,7 @@ class RegistrationTests(APITestCase):
         resp = self.client.post(
             REGISTER_URL,
             {
+                "altcha": bot_answer(),
                 "email": "unconsenting@example.com",
                 "password1": PASSWORD,
                 "password2": PASSWORD,
@@ -354,6 +369,7 @@ class RegistrationTests(APITestCase):
         resp = self.client.post(
             REGISTER_URL,
             {
+                "altcha": bot_answer(),
                 "email": "refusing@example.com",
                 "password1": PASSWORD,
                 "password2": PASSWORD,
@@ -380,6 +396,7 @@ class RegistrationTests(APITestCase):
             return self.client.post(
                 REGISTER_URL,
                 {
+                    "altcha": bot_answer(),
                     "email": f"flood{n}@example.com",
                     "password1": PASSWORD,
                     "password2": PASSWORD,
@@ -413,6 +430,7 @@ class LoginLogoutTests(APITestCase):
         return self.client.post(
             REGISTER_URL,
             {
+                "altcha": bot_answer(),
                 "email": email,
                 "password1": PASSWORD,
                 "password2": PASSWORD,
@@ -936,6 +954,7 @@ class EmailVerificationFlowTests(APITestCase):
         return self.client.post(
             REGISTER_URL,
             {
+                "altcha": bot_answer(),
                 "email": email,
                 "password1": PASSWORD,
                 "password2": PASSWORD,

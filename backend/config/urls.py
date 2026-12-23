@@ -29,6 +29,7 @@ from accounts.views import (
     PasswordResetConfirmView,
     PasswordResetRequestView,
     ResendVerificationView,
+    SignUpChallengeView,
     ThrottledLoginView,
     ThrottledPasswordChangeView,
     VerifyEmailCodeView,
@@ -109,6 +110,11 @@ urlpatterns = [
         "api/auth/registration/",
         InactiveRegisterView.as_view(),
         name="rest_register",
+    ),
+    path(
+        "api/auth/registration/challenge/",
+        SignUpChallengeView.as_view(),
+        name="sign_up_challenge",
     ),
     # Email verification (issue #73): redeem the 6-digit code, and resend it.
     # Our own code-based flow, not dj-rest-auth's link/key endpoints — see

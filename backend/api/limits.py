@@ -54,7 +54,7 @@ def _allowed(user, limit):
     return limit["new" if is_new else "established"]
 
 
-def _in_words(seconds):
+def in_words(seconds):
     if seconds <= 90:
         return "in a minute"
     if seconds <= 90 * 60:
@@ -89,7 +89,7 @@ def spend(user, kind, amount=1):
                 message = f"You can only add {left} more {photos} for now."
             else:
                 message = f"You've reached the limit for {limit['label']}."
-            raise LimitReached(f"{message} Try again {_in_words(wait)}.", wait)
+            raise LimitReached(f"{message} Try again {in_words(wait)}.", wait)
         counter.used += amount
         counter.save(update_fields=["used", "resets_at"])
 

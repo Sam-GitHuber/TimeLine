@@ -33,8 +33,12 @@ vi.mock("./api.js", () => ({
   NOTIFICATIONS_POLL_MS: 12000,
 }));
 
+// The calculation needs web workers, which jsdom doesn't have.
+vi.mock("./botCheck.js", () => ({ solveBotCheck: vi.fn() }));
+
 import { api } from "./api.js";
 import { AuthProvider } from "./auth.jsx";
+import { solveBotCheck } from "./botCheck.js";
 import { getDraft, setDraft } from "./drafts.js";
 import { apiError } from "./test-utils.jsx";
 import App from "./App.jsx";
@@ -65,6 +69,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   api.ensureCsrf.mockResolvedValue({});
   api.getFeed.mockResolvedValue({ results: [], next: null });
+  solveBotCheck.mockResolvedValue("answer");
 });
 
 describe("Auth gating", () => {
@@ -306,7 +311,8 @@ describe("Sign-up flow", () => {
       "correcthorsebattery",
       "New",
       "Member",
-      true
+      true,
+      "answer"
     );
     // A pending account is not logged in — no feed.
     expect(
@@ -347,6 +353,34 @@ describe("Sign-up flow", () => {
     expect(
       screen.getByRole("link", { name: "Back to log in" })
     ).toBeInTheDocument();
+  });
+
+  it("tries the bot check again if it failed, and gets a new answer after a refusal", async () => {
+    const user = userEvent.setup();
+    api.getCurrentUser.mockRejectedValue(new Error("401"));
+    solveBotCheck
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockResolvedValueOnce("second")
+      .mockResolvedValueOnce("third");
+    api.register
+      .mockRejectedValueOnce(apiError("We're full for today.", 429))
+      .mockResolvedValueOnce({});
+
+    renderApp("/signup");
+    await user.type(await screen.findByLabelText("First name"), "New");
+    await user.type(screen.getByLabelText("Last name"), "Member");
+    await user.type(screen.getByLabelText("Email"), "new@example.com");
+    await user.type(screen.getByLabelText("Password"), "correcthorse");
+    await user.type(screen.getByLabelText("Confirm password"), "correcthorse");
+    await user.click(screen.getByRole("checkbox"));
+    await user.click(screen.getByRole("button", { name: "Sign up" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("full for today");
+    expect(api.register.mock.calls[0][5]).toBe("second");
+
+    await user.click(screen.getByRole("button", { name: "Sign up" }));
+    await screen.findByRole("heading", { name: "Verify your email" });
+    expect(api.register.mock.calls[1][5]).toBe("third");
   });
 
   it("won't submit until the terms are accepted", async () => {

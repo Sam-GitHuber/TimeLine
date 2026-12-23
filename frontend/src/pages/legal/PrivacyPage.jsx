@@ -46,7 +46,8 @@ export default function PrivacyPage() {
           <li>
             <strong>Technical logs</strong> — our server keeps short-lived access
             logs (such as IP address, timestamp and the request made) to keep the
-            Service secure and working. We don’t use these to profile you.
+            Service secure and working, and to limit repeated sign-ups and
+            log-in attempts. We don’t use these to profile you.
           </li>
         </UL>
         <P>
@@ -174,6 +175,8 @@ export default function PrivacyPage() {
           your account, your account and content are removed from the live Service
           promptly. Copies may remain in our encrypted backups for a short period
           (up to about 30 days) until those backups age out and are overwritten.
+          If you sign up but don’t confirm your email address, we delete the
+          account after about a week.
         </P>
       </Section>
 

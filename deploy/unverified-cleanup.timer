@@ -1,0 +1,14 @@
+# systemd timer: delete unconfirmed sign-ups once a day.
+# Enable: sudo systemctl enable --now unverified-cleanup.timer
+[Unit]
+Description=Delete unconfirmed sign-ups daily
+
+[Timer]
+# After the nightly backup's 03:30 window and the weekly token flush at 04:15.
+OnCalendar=*-*-* 04:45:00
+RandomizedDelaySec=15min
+# If the machine was off when a run was due, run once on the next boot.
+Persistent=true
+
+[Install]
+WantedBy=timers.target

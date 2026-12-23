@@ -655,6 +655,23 @@ It runs Sunday 04:15, after the 03:30 backup window so the two don't overlap on
 the database. Weekly rather than nightly because at this scale the tables grow by
 a handful of rows per person per day.
 
+## Unconfirmed sign-ups (daily)
+
+Deletes sign-ups whose email was never confirmed within 7 days (see
+[`reference/accounts.md`](reference/accounts.md#limits-on-sign-up)). Set up once,
+the same way:
+
+```bash
+sudo cp deploy/unverified-cleanup.{service,timer} /etc/systemd/system/
+sudo nano /etc/systemd/system/unverified-cleanup.service   # set User= and paths
+sudo systemctl daemon-reload
+sudo systemctl enable --now unverified-cleanup.timer
+
+# see what it would delete, without deleting
+docker compose -f docker-compose.prod.yml exec backend \
+  python manage.py delete_unverified_accounts --dry-run
+```
+
 ## Push notification delivery (Phase 9)
 
 Notifications destined for a phone are queued into `PushOutbox` by the web
