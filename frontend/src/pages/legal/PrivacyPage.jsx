@@ -10,7 +10,7 @@ const CONTACT = "timeline.support@icloud.com";
 
 export default function PrivacyPage() {
   return (
-    <LegalPage title="Privacy Policy" updated="23 December 2026">
+    <LegalPage title="Privacy Policy" updated="28 December 2026">
       <Section heading="Who we are">
         <P>
           TimeLine is a private social timeline operated by an
@@ -36,8 +36,17 @@ export default function PrivacyPage() {
             securely hashed password, and an optional avatar and short bio.
           </li>
           <li>
-            <strong>Your content</strong> — the posts, photos, comments and
-            messages you create, and the groups you belong to.
+            <strong>Your content</strong> — the posts, photos, comments, messages
+            and events you create, your reactions, event replies and poll votes, and
+            the groups you belong to.
+          </li>
+          <li>
+            <strong>Your connections</strong> — who you’re connected to, who
+            you’ve asked, and who you’ve blocked.
+          </li>
+          <li>
+            <strong>Your phone</strong> — if you allow notifications in the app,
+            the address they’re sent to and whether it’s an iPhone or Android.
           </li>
           <li>
             <strong>A record of consent</strong> — the date and time you accepted
@@ -51,10 +60,10 @@ export default function PrivacyPage() {
             be put back.
           </li>
           <li>
-            <strong>Technical logs</strong> — our server keeps short-lived access
-            logs (such as IP address, timestamp and the request made) to keep the
-            Service secure and working, and to limit repeated sign-ups and
-            log-in attempts. We don’t use these to profile you.
+            <strong>Technical logs</strong> — our server keeps access logs for
+            about five weeks (such as IP address, timestamp and the request made)
+            to keep the Service secure and working, and to limit repeated sign-ups
+            and log-in attempts. We don’t use these to profile you.
           </li>
         </UL>
         <P>
@@ -73,15 +82,45 @@ export default function PrivacyPage() {
             terms).
           </li>
           <li>
-            To keep the Service secure and reliable (e.g. server logs, abuse
-            handling). Legal basis: our <em>legitimate interests</em> in running a
-            safe service.
+            To keep the Service secure and reliable (e.g. server logs), and to deal
+            with reports of things that break our terms. Legal basis: our{" "}
+            <em>legitimate interests</em> in running a safe service.
+          </li>
+          <li>
+            To deal with reports of illegal content, and to pass on what the law
+            says we must. Legal basis: our <em>legal obligations</em>, such as the
+            Online Safety Act 2023.
           </li>
           <li>
             To record that you agreed to our terms. Legal basis:{" "}
             <em>consent</em> and our <em>legal obligations</em> as a controller.
           </li>
         </UL>
+        <P>
+          A report can include sensitive information, such as someone’s health,
+          religion or sexuality, or a crime. We use that only to protect people
+          from harm or to prevent or detect crime, which UK law allows as a matter
+          of substantial public interest.
+        </P>
+      </Section>
+
+      <Section heading="Reports and removals">
+        <P>
+          A person looks at every report. We don’t scan what you share, and
+          nothing is removed automatically. If you report a private message, we see
+          that message but not the rest of the conversation.
+        </P>
+        <P>
+          We don’t tell anyone who reported them. If we remove something of yours
+          or suspend your account, we tell you, and you have 30 days to ask us to
+          look again by emailing us. We’ll decide within 7 days, and put things
+          right if we made a mistake.
+        </P>
+        <P>
+          We may share a report with the police, or with the National Crime Agency
+          if it involves the sexual abuse of a child, when the law requires it or
+          someone is in danger.
+        </P>
       </Section>
 
       <Section heading="Who can see your data">
@@ -117,6 +156,13 @@ export default function PrivacyPage() {
           a cloud storage provider (Cloudflare). Backups are only ever held in
           encrypted form; the provider cannot read their contents.
         </P>
+        <P>
+          Our emails, such as sign-up codes and password resets, are sent by{" "}
+          <strong>Resend</strong>, a US company that keeps your email address and
+          the email in the US for 30 days. That transfer is covered by contract
+          terms approved for UK data. Emails you send us arrive in an{" "}
+          <strong>Apple</strong> iCloud inbox.
+        </P>
       </Section>
 
       <Section heading="Push notifications">
@@ -129,7 +175,7 @@ export default function PrivacyPage() {
           the little that a notification carries — described below — is
           transferred outside the UK. Nothing else about your account or your
           content leaves the London server described above, other than the
-          encrypted backups.
+          emails and encrypted backups described there.
         </P>
         <P>
           Because of that, we deliberately keep notifications almost empty. A
@@ -187,9 +233,14 @@ export default function PrivacyPage() {
         </P>
         <P>
           If we remove something you shared, we delete our copy after about five
-          weeks. We may keep a copy of something for longer, even if you delete it
-          or your account, while we look into a report about it or if the law
-          requires it.
+          weeks. We keep reports, and records of what we did about them, for a year
+          after they’re closed. The record of a suspension stays for as long as the
+          suspension does, and a year after that. These stay even if the account is
+          deleted.
+        </P>
+        <P>
+          We may keep a copy of something for longer, even if you delete it or your
+          account, while we look into a report about it or if the law requires it.
         </P>
       </Section>
 
@@ -210,8 +261,14 @@ export default function PrivacyPage() {
           <a href={`mailto:${CONTACT}`} className="text-accent-deep hover:underline">
             {CONTACT}
           </a>
-          . If you’re unhappy with how we handle your data, you can complain to
-          the UK Information Commissioner’s Office (ICO) at ico.org.uk.
+          . We’ll reply within a month. If someone has reported you, we won’t say
+          who.
+        </P>
+        <P>
+          If you’re unhappy with how we handle your data, email us at the same
+          address and say it’s a complaint. We’ll confirm we’ve got it within 30
+          days, look into it and tell you the outcome. You can also complain to the
+          UK Information Commissioner’s Office (ICO) at ico.org.uk.
         </P>
       </Section>
 
