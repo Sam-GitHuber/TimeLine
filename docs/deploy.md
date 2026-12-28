@@ -862,6 +862,25 @@ Postgres restart is expected and self-healing. A *repeating* one is not.
 not slow the drain. It retries on the next maintenance tick, not the next pass —
 so a stuck prune can't turn into an Expo call every ten seconds.
 
+## How long logs are kept
+
+The containers log to the server's journal, and the web server's log has the IP
+address of everyone who visits. Set the journal to delete after 30 days, once:
+
+```bash
+sudo mkdir -p /etc/systemd/journald.conf.d
+sudo cp deploy/journald-timeline.conf /etc/systemd/journald.conf.d/timeline.conf
+sudo systemctl restart systemd-journald
+
+# the oldest entry; should be no more than about a month old
+journalctl --no-pager | head -1
+```
+
+`docker compose … logs` works as before. Ubuntu also copies the journal to
+`/var/log/syslog`, which it keeps for up to five weeks, so that's the figure on the
+privacy page. Change them together. 30 days because looking into a report can mean
+checking what happened in the weeks before it.
+
 ## Uptime monitoring
 
 You want to hear about an outage from a robot, not from a friend texting "is the

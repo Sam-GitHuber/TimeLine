@@ -17,6 +17,13 @@
 # accidentally share a Postgres volume even on a machine that runs both.
 name: timeline-prod
 
+# Logs go to the server's journal, which deletes them by age
+# (deploy/journald-timeline.conf). Docker's own log files have no time limit.
+# LOG_DRIVER is for trying this stack on a Mac, where there's no journal: use
+# json-file.
+x-logging: &logging
+  driver: ${LOG_DRIVER:-journald}
+
 services:
   db:
     image: postgres:16
@@ -37,6 +44,7 @@ services:
       timeout: 3s
       retries: 10
     restart: unless-stopped
+    logging: *logging
 
   backend:
     build: ./backend
@@ -67,6 +75,7 @@ services:
       db:
         condition: service_healthy
     restart: unless-stopped
+    logging: *logging
 
   # The resident push drain (issue #354). Same image as `backend`, different
   # command: it never serves a request, it just sweeps PushOutbox every couple of
@@ -151,6 +160,7 @@ services:
     # that first if this is ever raised.
     stop_grace_period: 600s
     restart: unless-stopped
+    logging: *logging
 
   web:
     build:
@@ -183,6 +193,7 @@ services:
     depends_on:
       - backend
     restart: unless-stopped
+    logging: *logging
 
 volumes:
   # Postgres data + uploaded media live on the 1 TB NVMe "data disk" mounted at
